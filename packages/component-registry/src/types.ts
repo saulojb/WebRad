@@ -176,6 +176,8 @@ export interface ComponentLayoutContext {
   readonly document?: RegisteredVisualDocument;
 }
 export interface ComponentDefinition {
+  /** Set for components that were installed from a package; built-in types omit it. */
+  readonly origin?: { readonly package: string; readonly version: string };
   /**
    * Saved property names from earlier versions. The compiler accepts them and the
    * Inspector hides them; the runtime decides whether they still have an effect.
