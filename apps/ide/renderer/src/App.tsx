@@ -63,6 +63,7 @@ import {
   type ComponentStyleModel,
   type DataGridConfiguration,
   type ComboBoxConfiguration,
+  type PageTabsConfiguration,
   type ChartsConfiguration,
   type RepeatingGroupConfiguration,
   type CurrentRowBinding,
@@ -127,6 +128,7 @@ import { ComboBoxConfigurationDialog } from './components/ComboBoxConfigurationD
 import { ChartsConfigurationDialog } from './components/ChartsConfigurationDialog';
 import { PageParametersDialog } from './components/PageParametersDialog';
 import { ComboBoxItemsDialog } from './components/ComboBoxItemsDialog';
+import { PageTabsConfigurationDialog } from './components/PageTabsConfigurationDialog';
 import { RepeatingGroupConfigurationDialog } from './components/RepeatingGroupConfigurationDialog';
 import { ReportBuilderDialog } from './components/ReportBuilderDialog';
 import type { WebReportTemplate } from '@webrad/runtime/report-template';
@@ -340,6 +342,9 @@ export function App(): ReactElement {
   const [loginConfiguratorComponentId, setLoginConfiguratorComponentId] = useState<string | null>(
     null,
   );
+  const [pageTabsConfiguratorComponentId, setPageTabsConfiguratorComponentId] = useState<
+    string | null
+  >(null);
   const [comboBoxEditorMode, setComboBoxEditorMode] = useState<'api' | 'items' | 'values'>('api');
   const [comboBoxConfiguratorComponentId, setComboBoxConfiguratorComponentId] = useState<
     string | null
@@ -498,6 +503,13 @@ export function App(): ReactElement {
       ) ?? null,
     [activePage, comboBoxConfiguratorComponentId],
   );
+  const pageTabsConfiguratorComponent = useMemo(
+    () =>
+      activePage?.components.find(
+        (component) => component.id === pageTabsConfiguratorComponentId,
+      ) ?? null,
+    [activePage, pageTabsConfiguratorComponentId],
+  );
   const chartsConfiguratorComponent = useMemo(
     () =>
       activePage?.components.find((component) => component.id === chartsConfiguratorComponentId) ??
@@ -602,6 +614,7 @@ export function App(): ReactElement {
       setReportBuilderComponentId(null);
       setCurrentRowBindingsComponentId(null);
       setComboBoxConfiguratorComponentId(null);
+      setPageTabsConfiguratorComponentId(null);
       setAddDocumentDialogKind(null);
       setChartsConfiguratorComponentId(null);
       setParametersPageId(null);
@@ -1389,6 +1402,8 @@ export function App(): ReactElement {
       } else if (action === 'combo-box-configurator') {
         setComboBoxEditorMode('api');
         setComboBoxConfiguratorComponentId(component.id);
+      } else if (action === 'page-tabs-configurator') {
+        setPageTabsConfiguratorComponentId(component.id);
       } else if (action === 'charts-configurator') {
         setChartsConfiguratorComponentId(component.id);
       } else if (action === 'combo-box-items' || action === 'combo-box-values') {
@@ -1643,6 +1658,30 @@ export function App(): ReactElement {
     [
       activePage,
       chartsConfiguratorComponent,
+      designerController,
+      updateActivePage,
+      addOutput,
+      reportError,
+    ],
+  );
+
+  const savePageTabsConfiguration = useCallback(
+    (configuration: PageTabsConfiguration): void => {
+      if (activePage === null || pageTabsConfiguratorComponent === null) return;
+      try {
+        const next = designerController.executeMany(activePage, 'Configure Page Tabs', [
+          new ChangePropertyCommand(pageTabsConfiguratorComponent.id, 'tabsConfig', configuration),
+        ]);
+        updateActivePage(next);
+        setPageTabsConfiguratorComponentId(null);
+        addOutput('DESIGNER', `Configured Page Tabs ${pageTabsConfiguratorComponent.name}.`);
+      } catch (error) {
+        reportError(error, 'DESIGNER');
+      }
+    },
+    [
+      activePage,
+      pageTabsConfiguratorComponent,
       designerController,
       updateActivePage,
       addOutput,
@@ -1907,6 +1946,7 @@ export function App(): ReactElement {
       setGraphQLClientComponentId(null);
       setDataGridConfiguratorComponentId(null);
       setComboBoxConfiguratorComponentId(null);
+      setPageTabsConfiguratorComponentId(null);
       setChartsConfiguratorComponentId(null);
       setParametersPageId(null);
       setRepeatingGroupConfiguratorComponentId(null);
@@ -3771,6 +3811,14 @@ export function App(): ReactElement {
             page={parametersPage}
             onClose={() => setParametersPageId(null)}
             onSave={savePageParameters}
+          />
+        )}
+        {pageTabsConfiguratorComponent !== null && (
+          <PageTabsConfigurationDialog
+            component={pageTabsConfiguratorComponent}
+            pages={(project?.pages ?? []).filter((page) => page.id !== activePage?.id)}
+            onClose={() => setPageTabsConfiguratorComponentId(null)}
+            onSave={savePageTabsConfiguration}
           />
         )}
         {comboBoxConfiguratorComponent !== null && comboBoxEditorMode === 'api' && (

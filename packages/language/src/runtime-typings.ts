@@ -616,6 +616,44 @@ ${WEB_BUTTON_ICON_TYPINGS};
     set onChange(handler: WebComponentEventHandler<this> | null);
     set onClick(handler: WebComponentEventHandler<this> | null);
   }
+  export interface WebPageTabsOpenOptions {
+    readonly key?: string;
+    readonly caption?: string;
+    readonly params?: PageParameterValues;
+    readonly closable?: boolean;
+  }
+  export interface WebPageTabsConfiguration {
+    readonly tabs: readonly {
+      readonly key: string;
+      readonly pageId: string;
+      readonly caption: string;
+      readonly closable: boolean;
+    }[];
+    readonly activeKey: string | null;
+  }
+  export interface WebPageTabsEventDetail {
+    readonly key: string;
+    readonly pageName: string;
+  }
+  export class WebPageTabs extends WebComponent<HTMLElement> {
+    constructor(element: HTMLElement);
+    activeKey: string;
+    readonly keys: readonly string[];
+    readonly activePage: WebPage | null;
+    closable: boolean;
+    openMenuInTabs: boolean;
+    navigateInTabs: boolean;
+    persistTabs: boolean;
+    syncUrl: boolean;
+    open(destination: string, options?: WebPageTabsOpenOptions): WebPage;
+    activate(key: string): void;
+    setCaption(key: string, caption: string): void;
+    close(key: string): boolean;
+    set onTabChange(handler: WebComponentEventHandler<this> | null);
+    set onBeforeTabClose(handler: WebComponentEventHandler<this> | null);
+    set onTabClose(handler: WebComponentEventHandler<this> | null);
+  }
+
   export type WebProgressBarFormat = 'bars' | 'dunnet' | 'circus';
   export class WebProgressBar extends WebComponent<HTMLElement> {
     constructor(element: HTMLElement);
