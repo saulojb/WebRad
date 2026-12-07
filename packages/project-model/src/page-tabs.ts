@@ -10,6 +10,8 @@ export interface PageTabItem {
   readonly pageId: string;
   readonly caption: string;
   readonly closable: boolean;
+  /** Hidden tabs have no header and cannot be selected; omitted means visible. */
+  readonly visible?: boolean;
 }
 
 export interface PageTabsConfiguration {
@@ -31,6 +33,7 @@ export const PageTabItemSchema: z.ZodType<PageTabItem> = z
     pageId: z.string().trim().min(1).max(200),
     caption: z.string().trim().min(1).max(200),
     closable: z.boolean(),
+    visible: z.boolean().optional(),
   })
   .strict();
 

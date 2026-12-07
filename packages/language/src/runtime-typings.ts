@@ -621,6 +621,7 @@ ${WEB_BUTTON_ICON_TYPINGS};
     readonly caption?: string;
     readonly params?: PageParameterValues;
     readonly closable?: boolean;
+    readonly visible?: boolean;
   }
   export interface WebPageTabsConfiguration {
     readonly tabs: readonly {
@@ -628,6 +629,7 @@ ${WEB_BUTTON_ICON_TYPINGS};
       readonly pageId: string;
       readonly caption: string;
       readonly closable: boolean;
+      readonly visible?: boolean;
     }[];
     readonly activeKey: string | null;
   }
@@ -639,6 +641,7 @@ ${WEB_BUTTON_ICON_TYPINGS};
     constructor(element: HTMLElement);
     activeKey: string;
     readonly keys: readonly string[];
+    readonly visibleKeys: readonly string[];
     readonly activePage: WebPage | null;
     closable: boolean;
     openMenuInTabs: boolean;
@@ -648,6 +651,8 @@ ${WEB_BUTTON_ICON_TYPINGS};
     open(destination: string, options?: WebPageTabsOpenOptions): WebPage;
     activate(key: string): void;
     setCaption(key: string, caption: string): void;
+    isTabVisible(key: string): boolean;
+    setTabVisible(key: string, visible: boolean): void;
     close(key: string): boolean;
     set onTabChange(handler: WebComponentEventHandler<this> | null);
     set onBeforeTabClose(handler: WebComponentEventHandler<this> | null);

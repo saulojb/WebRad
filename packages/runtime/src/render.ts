@@ -667,11 +667,22 @@ runtimeComponentRegistry
       component.persistTabs = readBooleanProperty(node, 'persistTabs', true);
       component.syncUrl = readBooleanProperty(node, 'syncUrl', true);
       const configuration = node.props.tabsConfig;
+      const legacyPage = readStringProperty(node, 'initialPage');
       // The page is attached and the router registered after mounting returns.
       queueMicrotask(() => {
         if (component.element.isConnected)
           component.applyConfiguration(
-            isPageTabsConfiguration(configuration) ? configuration : { tabs: [], activeKey: null },
+            isPageTabsConfiguration(configuration) && configuration.tabs.length > 0
+              ? configuration
+              : legacyPage === ''
+                ? { tabs: [], activeKey: null }
+                : // Older projects stored one page name, shown as a fixed first tab.
+                  {
+                    tabs: [
+                      { key: legacyPage, pageId: legacyPage, caption: legacyPage, closable: false },
+                    ],
+                    activeKey: legacyPage,
+                  },
           );
       });
     },

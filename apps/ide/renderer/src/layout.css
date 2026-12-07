@@ -6664,10 +6664,9 @@ kbd {
 }
 .wr-page-tabs-row {
   display: grid;
-  grid-template-columns: minmax(120px, 1.2fr) minmax(100px, 1fr) minmax(
-      90px,
-      0.8fr
-    ) auto auto auto auto auto;
+  grid-template-columns:
+    minmax(120px, 1.2fr) minmax(100px, 1fr) minmax(90px, 0.8fr)
+    auto auto auto auto auto auto;
   gap: 8px;
   align-items: center;
 }

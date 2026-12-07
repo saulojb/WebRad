@@ -15,6 +15,8 @@ export interface WebPageTabsOpenOptions {
   readonly caption?: string;
   readonly params?: PageParameterValues;
   readonly closable?: boolean;
+  /** A hidden tab keeps its page mounted but has no header until it is shown. */
+  readonly visible?: boolean;
 }
 
 export interface WebPageTabsEventDetail {
@@ -29,6 +31,7 @@ export interface WebPageTabsConfiguration {
     readonly pageId: string;
     readonly caption: string;
     readonly closable: boolean;
+    readonly visible?: boolean;
   }[];
   readonly activeKey: string | null;
 }
@@ -39,6 +42,7 @@ interface Tab {
   readonly pageName: string;
   readonly params: PageParameterValues;
   closable: boolean;
+  visible: boolean;
   caption: string;
   readonly header: HTMLElement;
   readonly label: HTMLButtonElement;
@@ -73,6 +77,7 @@ interface SavedTabs {
     readonly pageId: string;
     readonly caption: string;
     readonly closable: boolean;
+    readonly visible?: boolean;
     readonly params: PageParameterValues;
   }[];
 }
@@ -125,6 +130,7 @@ function parseSaved(text: string | null, signature: string): SavedTabs | null {
       typeof tab.pageId === 'string' &&
       typeof tab.caption === 'string' &&
       typeof tab.closable === 'boolean' &&
+      (tab.visible === undefined || typeof tab.visible === 'boolean') &&
       typeof tab.params === 'object' &&
       tab.params !== null &&
       Object.values(tab.params).every(isParameterValue)
@@ -165,6 +171,11 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
 
   public get keys(): readonly string[] {
     return [...this.#state.tabs.keys()];
+  }
+
+  /** Keys of the tabs that have a header, in display order. */
+  public get visibleKeys(): readonly string[] {
+    return [...this.#state.tabs.values()].filter((tab) => tab.visible).map((tab) => tab.key);
   }
 
   public get activePage(): WebPage | null {
@@ -245,6 +256,7 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
             key: tab.key,
             caption: tab.caption,
             closable: tab.closable,
+            visible: tab.visible !== false,
             params: tab.params,
           });
         } catch {
@@ -267,7 +279,8 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
     } finally {
       state.restoring = false;
     }
-    const first = state.tabs.has(requested) ? requested : (this.keys[0] ?? '');
+    const first =
+      state.tabs.get(requested)?.visible === true ? requested : (this.visibleKeys[0] ?? '');
     if (first !== '') this.activate(first);
     else this.#sync();
   }
@@ -275,6 +288,8 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
   /** Opens a page in a tab, or activates the tab that already has the same key. */
   public open(destination: string, options: WebPageTabsOpenOptions = {}): WebPage {
     const tab = this.#create(destination, options);
+    // Opening a page is a request to see it, so it also shows a hidden tab.
+    if (!tab.visible) this.setTabVisible(tab.key, true);
     this.activate(tab.key);
     return tab.instance.page;
   }
@@ -282,6 +297,7 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
   public activate(key: string): void {
     const next = this.#state.tabs.get(key);
     if (next === undefined) throw new Error(`PageTabs has no tab "${key}".`);
+    if (!next.visible) throw new Error(`PageTabs tab "${key}" is hidden. Show it first.`);
     if (this.#state.activeKey === key) return;
     const previous = this.#state.tabs.get(this.#state.activeKey);
     if (previous !== undefined) {
@@ -293,6 +309,34 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
     next.instance.page.show();
     this.#sync();
     this.emit('OnTabChange', { key, pageName: next.pageName } satisfies WebPageTabsEventDetail);
+  }
+
+  public isTabVisible(key: string): boolean {
+    const tab = this.#state.tabs.get(key);
+    if (tab === undefined) throw new Error(`PageTabs has no tab "${key}".`);
+    return tab.visible;
+  }
+
+  /** Hides or shows a tab header. Hiding the active tab selects its nearest visible neighbor. */
+  public setTabVisible(key: string, visible: boolean): void {
+    const tab = this.#state.tabs.get(key);
+    if (tab === undefined) throw new Error(`PageTabs has no tab "${key}".`);
+    if (tab.visible === visible) return;
+    if (!visible && this.#state.activeKey === key) {
+      const keys = this.visibleKeys;
+      const index = keys.indexOf(key);
+      const neighbor = keys[index + 1] ?? keys[index - 1];
+      if (neighbor !== undefined) this.activate(neighbor);
+      else {
+        tab.instance.page.hide();
+        this.#setSelected(tab, false);
+        this.#state.activeKey = '';
+        this.emit('OnTabChange', { key: '', pageName: '' } satisfies WebPageTabsEventDetail);
+      }
+    }
+    tab.visible = visible;
+    tab.header.hidden = !visible;
+    this.#sync();
   }
 
   public setCaption(key: string, caption: string): void {
@@ -311,7 +355,7 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
     const detail: WebPageTabsEventDetail = { key, pageName: tab.pageName };
     if (!this.emit('OnBeforeTabClose', detail)) return false;
     if (this.#state.tabs.get(key) !== tab) return false;
-    const keys = this.keys;
+    const keys = this.visibleKeys;
     const index = keys.indexOf(key);
     const neighbor = keys[index + 1] ?? keys[index - 1];
     const wasActive = this.#state.activeKey === key;
@@ -319,7 +363,8 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
     this.#sync();
     this.emit('OnTabClose', detail);
     if (wasActive && this.#state.activeKey === '') {
-      if (neighbor !== undefined && this.#state.tabs.has(neighbor)) this.activate(neighbor);
+      if (neighbor !== undefined && this.#state.tabs.get(neighbor)?.visible === true)
+        this.activate(neighbor);
       else this.emit('OnTabChange', { key: '', pageName: '' } satisfies WebPageTabsEventDetail);
     }
     return true;
@@ -379,8 +424,14 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
 
     const caption = options.caption ?? (instance.page.caption || route.name);
     const closable = options.closable ?? this.closable;
+    const visible = options.visible ?? true;
+    // Page roots default to the viewport height with inline !important, which CSS
+    // cannot override. A tab page fills its panel instead.
+    instance.page.element.style.setProperty('height', '100%', 'important');
+    instance.page.element.style.setProperty('min-height', '0', 'important');
     const header = document.createElement('div');
     header.className = 'wr-page-tabs-tab';
+    header.hidden = !visible;
     const label = document.createElement('button');
     label.type = 'button';
     label.className = 'wr-page-tabs-label';
@@ -407,6 +458,7 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
       pageName: route.name,
       params,
       closable,
+      visible,
       caption,
       header,
       label,
@@ -461,13 +513,16 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
       const saved: SavedTabs = {
         signature: state.signature,
         active: state.activeKey,
-        tabs: [...state.tabs.values()].map(({ key, pageId, caption, closable, params }) => ({
-          key,
-          pageId,
-          caption,
-          closable,
-          params,
-        })),
+        tabs: [...state.tabs.values()].map(
+          ({ key, pageId, caption, closable, visible, params }) => ({
+            key,
+            pageId,
+            caption,
+            closable,
+            visible,
+            params,
+          }),
+        ),
       };
       try {
         this.#storage()?.setItem(this.#storageKey(), JSON.stringify(saved));

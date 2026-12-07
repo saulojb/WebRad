@@ -1996,6 +1996,8 @@ const webPageTabs: ComponentDefinition = {
   canHaveChildren: false,
   defaultEvent: 'OnTabChange',
   designerAction: 'page-tabs-configurator',
+  // Projects saved before the Tabs dialog stored a single page name here.
+  legacyProperties: ['initialPage'],
   defaultBounds: { width: 640, height: 400 },
   defaults: {
     tabsConfig: createDefaultPageTabsConfiguration(),

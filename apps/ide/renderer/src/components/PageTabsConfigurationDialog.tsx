@@ -75,6 +75,7 @@ export function PageTabsConfigurationDialog({
         pageId: page.id,
         caption: page.name,
         closable: false,
+        visible: true,
       },
     ]);
   };
@@ -172,6 +173,14 @@ export function PageTabsConfigurationDialog({
                       onChange={(event) => update(index, { closable: event.currentTarget.checked })}
                     />
                     <span>Closable</span>
+                  </label>
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={tab.visible !== false}
+                      onChange={(event) => update(index, { visible: event.currentTarget.checked })}
+                    />
+                    <span>Visible</span>
                   </label>
                   <label>
                     <input

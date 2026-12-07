@@ -7,7 +7,7 @@ authored state are preserved. Closing a tab disposes its page.
 ## Static tabs
 
 The **Tabs** property opens a dialog where each static tab has a page, a
-caption, a key, a Closable flag and a "Starts active" choice. The model stores
+caption, a key, Closable and Visible flags and a "Starts active" choice. The model stores
 the stable page ID, so renaming a page keeps its tab. The compiler reports a
 tab whose page was deleted.
 
@@ -39,10 +39,21 @@ this.PageTabs1.open('Customer', { key: 'customer-42', params: { id: '42' } });
 this.PageTabs1.setCaption('customer-42', 'Customer *');
 this.PageTabs1.activate('Customers');
 this.PageTabs1.close('customer-42');
+this.PageTabs1.setTabVisible('Admin', false); // hide the header, keep the page mounted
+this.PageTabs1.isTabVisible('Admin');
 ```
 
 `key` defaults to the page name. Opening an existing key only activates it; new
-parameters are ignored. `activeKey`, `keys` and `activePage` expose the state.
+parameters are ignored. `activeKey`, `keys`, `visibleKeys` and `activePage` expose the state.
+
+## Visible and hidden tabs
+
+A hidden tab has no header and cannot be selected, but its page stays mounted, so
+it can be prepared in the background. `setTabVisible(key, false)` on the active
+tab selects the nearest visible neighbor, or none. `activate()` rejects a hidden
+tab; `open()` shows it first, as do menu items and `Navigate()`. The Visible flag
+of a static tab sets its initial state, and the current state is restored after
+a reload.
 
 Events are `OnTabChange`, `OnBeforeTabClose` and `OnTabClose`, with
 `{ key, pageName }` details. Call `event.preventDefault()` synchronously in

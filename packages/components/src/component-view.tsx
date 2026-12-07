@@ -634,31 +634,41 @@ const renderers: Readonly<Record<string, ComponentRenderer>> = Object.freeze({
   },
   WebPageTabs: ({ node, designTime, styleClassName }) => {
     const configuration = normalizePageTabsConfiguration(node.props.tabsConfig);
-    const active = configuration.activeKey ?? configuration.tabs[0]?.key ?? '';
+    const visibleTabs = configuration.tabs.filter((tab) => tab.visible !== false);
+    const active =
+      visibleTabs.find((tab) => tab.key === configuration.activeKey)?.key ??
+      visibleTabs[0]?.key ??
+      '';
     return (
       <div {...sharedAttributes(node, designTime, styleClassName)} data-webrad-page-tabs="">
         <div className="wr-page-tabs-strip" role="tablist">
-          {configuration.tabs.length === 0 ? (
+          {configuration.tabs.every((tab) => tab.visible === false) ? (
             <div className="wr-page-tabs-tab" data-webrad-active="true">
               <span className="wr-page-tabs-label">{node.name}</span>
             </div>
           ) : (
-            configuration.tabs.map((tab) => (
-              <div
-                key={tab.key}
-                className="wr-page-tabs-tab"
-                data-webrad-active={String(tab.key === active)}
-              >
-                <span className="wr-page-tabs-label" role="tab" aria-selected={tab.key === active}>
-                  {tab.caption}
-                </span>
-                {tab.closable && (
-                  <span className="wr-page-tabs-close" aria-hidden="true">
-                    ×
+            configuration.tabs
+              .filter((tab) => tab.visible !== false)
+              .map((tab) => (
+                <div
+                  key={tab.key}
+                  className="wr-page-tabs-tab"
+                  data-webrad-active={String(tab.key === active)}
+                >
+                  <span
+                    className="wr-page-tabs-label"
+                    role="tab"
+                    aria-selected={tab.key === active}
+                  >
+                    {tab.caption}
                   </span>
-                )}
-              </div>
-            ))
+                  {tab.closable && (
+                    <span className="wr-page-tabs-close" aria-hidden="true">
+                      ×
+                    </span>
+                  )}
+                </div>
+              ))
           )}
         </div>
         <div className="wr-page-tabs-body" />

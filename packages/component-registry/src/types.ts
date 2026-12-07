@@ -176,6 +176,11 @@ export interface ComponentLayoutContext {
   readonly document?: RegisteredVisualDocument;
 }
 export interface ComponentDefinition {
+  /**
+   * Saved property names from earlier versions. The compiler accepts them and the
+   * Inspector hides them; the runtime decides whether they still have an effect.
+   */
+  readonly legacyProperties?: readonly string[];
   /** Project integrations required by this component, shown in the Inspector when inactive. */
   readonly inspectorIntegrationRequirements?: readonly {
     readonly integration: 'restgo';

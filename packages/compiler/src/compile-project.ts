@@ -149,6 +149,7 @@ function validateRegistry(
       for (const [propertyName, value] of Object.entries(component.props)) {
         const property = propertyDefinitions.get(propertyName);
         if (property === undefined) {
+          if (definition.legacyProperties?.includes(propertyName)) continue;
           diagnostics.push({
             category: 'error',
             source: 'registry',
