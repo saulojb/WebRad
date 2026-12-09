@@ -159,7 +159,7 @@ const componentSchema = z
           });
       }
       if (property.type === 'string') {
-        let valid = true;
+        let valid: boolean;
         try {
           valid =
             (property.pattern === undefined ||

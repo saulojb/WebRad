@@ -1,7 +1,11 @@
 import path from 'node:path';
 import { componentRegistry, getComponentInternalProperties } from '@webrad/component-registry';
 import { checkProjectTypes, type CompileDiagnostic } from '@webrad/compiler';
-import { AddComponentCommand, ChangePropertyCommand, RemoveComponentCommand } from '@webrad/designer';
+import {
+  AddComponentCommand,
+  ChangePropertyCommand,
+  RemoveComponentCommand,
+} from '@webrad/designer';
 import type { ComponentNode, PageModel, WebRadProject } from '@webrad/project-model';
 import type { ProjectSession } from '../ide/shared/contracts';
 import { loadProjectFiles, saveProjectFiles } from '../ide/main/project-files';
@@ -43,7 +47,8 @@ function findDocument(project: WebRadProject, key: string): PageModel {
 }
 
 function replaceDocument(project: WebRadProject, updated: PageModel): WebRadProject {
-  const swap = (document: PageModel): PageModel => (document.id === updated.id ? updated : document);
+  const swap = (document: PageModel): PageModel =>
+    document.id === updated.id ? updated : document;
   return {
     ...project,
     pages: project.pages.map(swap),
@@ -53,7 +58,8 @@ function replaceDocument(project: WebRadProject, updated: PageModel): WebRadProj
 
 function diagnosticLines(diagnostics: readonly CompileDiagnostic[]): readonly string[] {
   return diagnostics.map((d) => {
-    const where = d.file === undefined ? '' : ` ${d.file}${d.line === undefined ? '' : `:${String(d.line)}`}`;
+    const where =
+      d.file === undefined ? '' : ` ${d.file}${d.line === undefined ? '' : `:${String(d.line)}`}`;
     return `${d.category}${where}: ${d.message}`;
   });
 }
@@ -124,7 +130,11 @@ async function applyToDocument(
     project,
     userSources: session.userSources,
   });
-  return { saved: true, result: summarize(updated), diagnostics: diagnosticLines(after.diagnostics) };
+  return {
+    saved: true,
+    result: summarize(updated),
+    diagnostics: diagnosticLines(after.diagnostics),
+  };
 }
 
 function findNode(page: PageModel, id: string): ComponentNode {
@@ -173,7 +183,8 @@ export const tools: readonly ToolDefinition[] = [
     },
     handler: (args) => {
       const type = text(args, 'type');
-      if (!componentRegistry.has(type)) throw new ToolInputError(`Unknown component type "${type}".`);
+      if (!componentRegistry.has(type))
+        throw new ToolInputError(`Unknown component type "${type}".`);
       return Promise.resolve(describeComponent(type));
     },
   },
@@ -192,7 +203,11 @@ export const tools: readonly ToolDefinition[] = [
       return {
         name: project.name,
         entryPage: project.entryPage,
-        pages: project.pages.map((p) => ({ id: p.id, name: p.name, components: p.components.length })),
+        pages: project.pages.map((p) => ({
+          id: p.id,
+          name: p.name,
+          components: p.components.length,
+        })),
         reusableElements: project.reusableElements.map((r) => ({ id: r.id, name: r.name })),
         styles: project.styles.map((s) => s.name),
         sourceFiles: Object.keys(userSources),
@@ -273,14 +288,18 @@ export const tools: readonly ToolDefinition[] = [
         (page) => {
           const type = text(args, 'type');
           const definition = componentRegistry.get(type);
-          if (definition === undefined) throw new ToolInputError(`Unknown component type "${type}".`);
+          if (definition === undefined)
+            throw new ToolInputError(`Unknown component type "${type}".`);
           const parentId = optionalText(args, 'parentId') ?? page.rootComponentId;
           const parent = findNode(page, parentId);
           if (!componentRegistry.require(parent.type).canHaveChildren) {
             throw new ToolInputError(`Component "${parentId}" cannot contain children.`);
           }
           const props = args.props;
-          if (props !== undefined && (typeof props !== 'object' || props === null || Array.isArray(props))) {
+          if (
+            props !== undefined &&
+            (typeof props !== 'object' || props === null || Array.isArray(props))
+          ) {
             throw new ToolInputError('"props" must be an object.');
           }
           const known = new Set(publicProperties(type).map((p) => p.name));
@@ -320,11 +339,15 @@ export const tools: readonly ToolDefinition[] = [
         (page) => {
           const node = findNode(page, text(args, 'componentId'));
           const property = text(args, 'property');
-          const definition = componentRegistry.require(node.type).properties.find(
-            (p) => p.name === property,
-          );
+          const definition = componentRegistry
+            .require(node.type)
+            .properties.find((p) => p.name === property);
           const publicNames = new Set(publicProperties(node.type).map((p) => p.name));
-          if (definition === undefined || !publicNames.has(property) || definition.readOnly === true) {
+          if (
+            definition === undefined ||
+            !publicNames.has(property) ||
+            definition.readOnly === true
+          ) {
             throw new ToolInputError(`"${property}" is not a writable property of ${node.type}.`);
           }
           if (definition.validateValue?.(args.value) === false) {

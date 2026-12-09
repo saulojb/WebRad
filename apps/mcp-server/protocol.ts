@@ -100,7 +100,10 @@ export function serve(
         } catch (error) {
           // Tool failures are results the model can read and correct, not protocol errors.
           const message = error instanceof Error ? error.message : String(error);
-          reply(id, toolResult(error instanceof ToolInputError ? message : `Failed: ${message}`, true));
+          reply(
+            id,
+            toolResult(error instanceof ToolInputError ? message : `Failed: ${message}`, true),
+          );
         }
         return;
       }

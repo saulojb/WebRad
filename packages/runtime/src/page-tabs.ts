@@ -241,7 +241,7 @@ export class WebPageTabs extends WebComponent<HTMLElement> {
     state.configured = true;
     state.signature = JSON.stringify(configuration);
     state.restoring = true;
-    let requested = '';
+    let requested: string;
     try {
       const saved = state.persistTabs
         ? parseSaved(this.#storage()?.getItem(this.#storageKey()) ?? null, state.signature)
