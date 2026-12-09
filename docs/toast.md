@@ -1,6 +1,6 @@
 ﻿# Toast
 
-`WebToast` is a viewport notification component authored from the nonvisual tray.
+`WebToast` is a viewport notification component configured in the Nonvisual Components tab.
 Insert a Toast, choose its duration, position and one icon per state in the
 Inspector, and select a Toast style. The default style is added to existing
 projects as well as new projects. A single style contains the background, text
@@ -24,6 +24,9 @@ right of the top, middle and bottom of the viewport. Notifications at the same
 position stack across Toast instances. They can be closed individually and are
 removed with their owning page or reusable placement. Text is rendered as text,
 not HTML.
+
+A Toast occupies no space in the page or reusable layout. Its notification
+stack appears in the fixed viewport region when a message is shown.
 
 `OnShow` and `OnClose` receive `CustomEvent<WebToastEventDetail>` with `message`
 and `state` in `event.detail`. The Inspector permits clearing an icon. Toasts

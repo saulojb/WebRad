@@ -1,4 +1,6 @@
 import type {
+  WebGraphQLEditorChoice,
+  WebGraphQLEditorChoices,
   WebGraphQLOperationKind,
   WebGraphQLParameter,
   WebGraphQLRuntimeOperation,
@@ -7,7 +9,9 @@ import type {
 } from '@webrad/runtime';
 import { z } from 'zod';
 import { WEB_DATA_GRID_LABEL_MAX_LENGTH } from '@webrad/runtime/data-grid-labels';
+import { coerceGraphQLEditorChoiceValue } from '@webrad/runtime/graphql-editor-choice';
 import { ApiClientResponseSchemaSchema, type ApiClientResponseSchema } from './api-client.js';
+import { comboBoxSchemaChoices, type ComboBoxSchemaChoice } from './combo-box.js';
 import type { ComponentNode } from './types.js';
 
 export const GraphQLClientOperationIdsSchema = z
@@ -17,19 +21,34 @@ export const GraphQLClientOperationIdsSchema = z
     'GraphQL operation IDs must be unique within a client.',
   );
 
+const graphQLEndpointKeySchema = z
+  .string()
+  .regex(/^[a-z][a-z0-9_]{0,29}:[_A-Za-z][_0-9A-Za-z]{0,255}$/);
+
 export const GraphQLClientConfigurationSchema = z.union([
-  GraphQLClientOperationIdsSchema,
   z
     .object({
-      endpoint: z
-        .string()
-        .regex(/^[a-z][a-z0-9_]{0,29}:[_A-Za-z][_0-9A-Za-z]{0,255}$/)
-        .nullable(),
+      endpoints: z
+        .array(graphQLEndpointKeySchema)
+        .refine(
+          (keys) => new Set(keys).size === keys.length,
+          'GraphQL endpoint keys must be unique within a client.',
+        ),
     })
     .strict(),
+  z.object({ endpoint: graphQLEndpointKeySchema.nullable() }).strict(),
+  GraphQLClientOperationIdsSchema,
 ]);
 
 export type GraphQLClientConfiguration = z.infer<typeof GraphQLClientConfigurationSchema>;
+
+export function selectedGraphQLEndpointKeys(
+  configuration: GraphQLClientConfiguration | undefined,
+): readonly string[] {
+  if (configuration === undefined || Array.isArray(configuration)) return [];
+  if ('endpoints' in configuration) return configuration.endpoints;
+  return configuration.endpoint === null ? [] : [configuration.endpoint];
+}
 
 export function graphQLClientConfiguration(component: ComponentNode): GraphQLClientConfiguration {
   return component.type === 'WebGraphQLClient'
@@ -92,9 +111,9 @@ export function selectComponentGraphQLOperations(
   if (operations.length === 0) return [];
   const configuration = graphQLClientConfiguration(component);
   if (!Array.isArray(configuration)) {
-    return operations.filter(
-      ({ database, runtime }) =>
-        graphQLEndpointKey(database, runtime.table) === configuration.endpoint,
+    const endpoints = new Set(selectedGraphQLEndpointKeys(configuration));
+    return operations.filter(({ database, runtime }) =>
+      endpoints.has(graphQLEndpointKey(database, runtime.table)),
     );
   }
   const ids = new Set(configuration);
@@ -142,15 +161,47 @@ export interface ProjectGraphQLOperationDraft {
   readonly name: string;
   readonly database: string;
   readonly spec: GraphQLOperationSpec;
+  readonly editorChoices?: WebGraphQLEditorChoices;
 }
 
 /** A project-local operation with the generated document and result contract for offline builds. */
-export interface ProjectGraphQLOperation extends ProjectGraphQLOperationDraft {
+export interface ProjectGraphQLOperation extends Omit<
+  ProjectGraphQLOperationDraft,
+  'editorChoices'
+> {
   /** Display name shared by the actions configured for this database and table. */
   readonly endpointName?: string;
   readonly runtime: WebGraphQLRuntimeOperation;
   /** Result records have the same normalized shape as runtime rows. */
   readonly responseSchema: ApiClientResponseSchema;
+}
+
+export function canUseGraphQLEditorChoices(
+  field: Pick<WebGraphQLParameter, 'kind' | 'type'>,
+): boolean {
+  const type = field.type.replace(/!$/u, '');
+  return (
+    !type.startsWith('[') &&
+    (field.kind === 'string' || field.kind === 'integer' || field.kind === 'number') &&
+    !['Date', 'Datetime', 'DateTime', 'Time'].includes(type)
+  );
+}
+
+export function canUseGraphQLEditorLookup({ runtime }: ProjectGraphQLOperation): boolean {
+  return (
+    runtime.kind === 'query' &&
+    runtime.parameters.every(({ required, defaultValue }) => !required || defaultValue != null)
+  );
+}
+
+export function graphQLEditorLookupFields({ responseSchema }: ProjectGraphQLOperation): {
+  readonly displayFields: readonly ComboBoxSchemaChoice[];
+  readonly keyFields: readonly ComboBoxSchemaChoice[];
+} {
+  return {
+    displayFields: comboBoxSchemaChoices(responseSchema, '').fields,
+    keyFields: comboBoxSchemaChoices(responseSchema, '', (type) => type !== 'boolean').fields,
+  };
 }
 
 export const GraphQLNameSchema = z
@@ -161,6 +212,41 @@ const databaseSlug = z.string().regex(/^[a-z][a-z0-9_]{0,29}$/);
 const operationKind = z.enum(['query', 'insert', 'update', 'delete']);
 const scalarKind = z.enum(['string', 'number', 'integer', 'boolean', 'json']);
 const id = z.string().trim().min(1).max(128);
+const inputFieldPointer = z.string().regex(/^\/[_A-Za-z][_0-9A-Za-z]{0,255}$/);
+const choiceFieldPointer = z
+  .string()
+  .min(1)
+  .max(4096)
+  .refine((value) => value.startsWith('/') && !/~(?![01])/u.test(value), 'Use a field path.');
+const editorChoiceSchema: z.ZodType<WebGraphQLEditorChoice> = z.discriminatedUnion('source', [
+  z
+    .object({
+      source: z.literal('static'),
+      items: z
+        .array(
+          z
+            .object({
+              label: z.string().trim().min(1).max(WEB_DATA_GRID_LABEL_MAX_LENGTH),
+              value: z.string().min(1).max(4096),
+            })
+            .strict(),
+        )
+        .min(1)
+        .max(1000),
+    })
+    .strict(),
+  z
+    .object({
+      source: z.literal('graphql'),
+      operationId: id,
+      displayField: choiceFieldPointer,
+      keyField: choiceFieldPointer,
+    })
+    .strict(),
+]);
+const editorChoicesSchema = z
+  .record(inputFieldPointer, editorChoiceSchema)
+  .refine((choices) => Object.keys(choices).length <= 100, 'Use at most 100 field editors.');
 const fieldPath = z
   .string()
   .max(4096)
@@ -199,7 +285,13 @@ const specSchema: z.ZodType<GraphQLOperationSpec> = z
   .strict();
 
 export const ProjectGraphQLOperationDraftSchema: z.ZodType<ProjectGraphQLOperationDraft> = z
-  .object({ id, name: GraphQLNameSchema, database: databaseSlug, spec: specSchema })
+  .object({
+    id,
+    name: GraphQLNameSchema,
+    database: databaseSlug,
+    spec: specSchema,
+    editorChoices: editorChoicesSchema.optional(),
+  })
   .strict();
 
 function isGraphQLTypeReference(value: string): boolean {
@@ -220,10 +312,7 @@ const parameterSchema: z.ZodType<WebGraphQLParameter> = z
     source: z
       .object({
         role: z.enum(['filter', 'input']),
-        fieldPath: z
-          .string()
-          .regex(/^\/[_A-Za-z][_0-9A-Za-z]*$/)
-          .max(257),
+        fieldPath: inputFieldPointer,
         operator: GraphQLNameSchema.optional(),
         identityEligible: z.boolean().optional(),
       })
@@ -257,11 +346,9 @@ const runtimeSchema: z.ZodType<WebGraphQLRuntimeOperation> = z
     parameters: z.array(parameterSchema).max(200),
     selections: z.array(selectionSchema).max(1000),
     fieldLabels: z
-      .record(
-        z.string().regex(/^\/[_A-Za-z][_0-9A-Za-z]{0,255}$/),
-        z.string().trim().min(1).max(WEB_DATA_GRID_LABEL_MAX_LENGTH),
-      )
+      .record(inputFieldPointer, z.string().trim().min(1).max(WEB_DATA_GRID_LABEL_MAX_LENGTH))
       .optional(),
+    editorChoices: editorChoicesSchema.optional(),
     pagination: z
       .object({ defaultSize: z.number().int().min(1), maxSize: z.number().int().min(1).max(100) })
       .strict()
@@ -305,6 +392,40 @@ export const ProjectGraphQLOperationSchema: z.ZodType<ProjectGraphQLOperation> =
         message: 'A GraphQL response contract must describe a list of rows.',
       });
     }
+    for (const [fieldPath, choice] of Object.entries(runtime.editorChoices ?? {})) {
+      const parameter = runtime.parameters.find(
+        ({ source }) => source.role === 'input' && source.fieldPath === fieldPath,
+      );
+      const path = ['runtime', 'editorChoices', fieldPath];
+      if (
+        (runtime.kind !== 'insert' && runtime.kind !== 'update') ||
+        parameter === undefined ||
+        !canUseGraphQLEditorChoices(parameter)
+      ) {
+        context.addIssue({
+          code: 'custom',
+          path,
+          message: 'Choose a compatible Insert or Update input field for the ComboBox.',
+        });
+        continue;
+      }
+      if (choice.source !== 'static') continue;
+      const seen = new Set<string | number>();
+      for (const [index, item] of choice.items.entries()) {
+        const key = coerceGraphQLEditorChoiceValue(parameter, item.value);
+        if (key === undefined || seen.has(key)) {
+          context.addIssue({
+            code: 'custom',
+            path: [...path, 'items', index, 'value'],
+            message:
+              key === undefined
+                ? `The ComboBox value must be valid for ${parameter.type}.`
+                : 'ComboBox values must be unique.',
+          });
+        }
+        if (key !== undefined) seen.add(key);
+      }
+    }
   });
 
 export const ProjectGraphQLOperationsSchema = z
@@ -313,6 +434,7 @@ export const ProjectGraphQLOperationsSchema = z
     const ids = new Set<string>();
     const names = new Set<string>();
     const endpointNames = new Map<string, string>();
+    const operationsById = new Map(operations.map((operation) => [operation.id, operation]));
     operations.forEach((operation, index) => {
       const key = graphQLEndpointKey(operation.database, operation.runtime.table);
       const endpointName = graphQLEndpointName(operation);
@@ -338,6 +460,32 @@ export const ProjectGraphQLOperationsSchema = z
           });
         }
         used.add(value);
+      }
+      for (const [fieldPath, choice] of Object.entries(operation.runtime.editorChoices ?? {})) {
+        if (choice.source !== 'graphql') continue;
+        const path = [index, 'runtime', 'editorChoices', fieldPath];
+        const lookup = operationsById.get(choice.operationId);
+        if (lookup === undefined || !canUseGraphQLEditorLookup(lookup)) {
+          context.addIssue({
+            code: 'custom',
+            path: [...path, 'operationId'],
+            message: 'Select a GraphQL query with defaults for all required parameters.',
+          });
+          continue;
+        }
+        const { displayFields, keyFields } = graphQLEditorLookupFields(lookup);
+        for (const [field, fields] of [
+          ['displayField', displayFields],
+          ['keyField', keyFields],
+        ] as const) {
+          if (!fields.some(({ path }) => path === choice[field])) {
+            context.addIssue({
+              code: 'custom',
+              path: [...path, field],
+              message: 'Select a scalar field returned by the GraphQL query.',
+            });
+          }
+        }
       }
     });
   });

@@ -1,20 +1,31 @@
-.wr-restgo-graphql-editor,
-.wr-restgo-graphql-body {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
+.wr-restgo-graphql-workspace > .wr-restgo-endpoint-content {
+  display: flex;
+  flex-direction: column;
 }
 
 .wr-restgo-graphql-editor {
   --wr-graphql-control-height: 30px;
-  padding: 14px 16px;
+  --wr-graphql-editor-inset: 22px;
+  --wr-restgo-panel-inset: var(--wr-graphql-editor-inset);
+  display: grid;
+  flex: 1;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+}
+
+.wr-restgo-graphql-panel {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 17px var(--wr-graphql-editor-inset);
 }
 
 .wr-restgo-graphql-body {
   margin: 0;
   padding: 0;
   border: 0;
-  gap: 16px;
 }
 
 .wr-restgo-graphql-table,
@@ -23,44 +34,105 @@
 }
 
 .wr-restgo-graphql-settings {
-  padding-top: 12px;
-  border-top: 1px solid var(--wr-border);
-}
-
-.wr-restgo-graphql-section-heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-}
-
-.wr-restgo-graphql-editor .wr-restgo-graphql-section-heading h2 {
-  margin: 0;
-  font-size: 14px;
+  container: restgo-graphql-action / inline-size;
 }
 
 .wr-restgo-graphql-setting {
-  margin-top: 10px;
-  padding-top: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
   border-top: 1px solid var(--wr-border);
 }
 
-.wr-restgo-graphql-editor .wr-restgo-graphql-setting h3 {
-  margin: 0 0 6px;
-  font-size: 12px;
+.wr-restgo-graphql-settings > .wr-restgo-graphql-setting:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
-.wr-restgo-graphql-setting p {
+.wr-restgo-graphql-editor .wr-restgo-graphql-setting h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+}
+
+.wr-restgo-graphql-setting p,
+.wr-restgo-graphql-labels p,
+.wr-restgo-graphql-table > p,
+.wr-restgo-graphql-action-picker > p {
   margin: 0 0 6px;
   color: var(--wr-muted-text);
   font-size: 11px;
 }
 
+.wr-restgo-graphql-schema-status {
+  margin: 0 0 12px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.wr-restgo-graphql-setting .wr-restgo-graphql-empty-fields {
+  margin: 0;
+  padding-block: 7px 3px;
+}
+
+.wr-restgo-graphql-result-layout,
+.wr-restgo-graphql-result-options {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+
+.wr-restgo-graphql-return-fields,
+.wr-restgo-graphql-result-options > section {
+  min-width: 0;
+}
+
+.wr-restgo-graphql-return-fields {
+  container: restgo-graphql-return / inline-size;
+}
+
+.wr-restgo-graphql-result-options {
+  container: restgo-graphql-options / inline-size;
+  padding-top: 14px;
+  border-top: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-result-options > section + section {
+  padding-top: 14px;
+  border-top: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-sort-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  column-gap: 8px;
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-sort-heading h3 {
+  margin: 0;
+}
+
+.wr-restgo-graphql-sort-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+  padding-block: 8px;
+}
+
+.wr-restgo-graphql-sort-row + .wr-restgo-graphql-sort-row {
+  border-top: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-sort-row > label:first-child {
+  grid-column: 1 / -1;
+}
+
 .wr-restgo-graphql-operation-fields,
 .wr-restgo-graphql-row-fields,
-.wr-restgo-graphql-parameters,
-.wr-restgo-graphql-selection {
+.wr-restgo-graphql-parameters {
   display: grid;
   gap: 8px;
   margin-top: 6px;
@@ -73,11 +145,6 @@
 
 .wr-restgo-graphql-settings .wr-restgo-graphql-operation-fields {
   max-width: 540px;
-}
-
-.wr-restgo-graphql-selection {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 145px), 1fr));
-  max-width: 900px;
 }
 
 .wr-restgo-graphql-editor label {
@@ -128,7 +195,6 @@
   max-width: 720px;
 }
 
-.wr-restgo-graphql-row-fields > button,
 .wr-restgo-graphql-row .wr-restgo-graphql-check {
   margin-top: 18px;
 }
@@ -141,36 +207,58 @@
   grid-column: 1 / -1;
 }
 
-.wr-restgo-graphql-action-picker,
-.wr-restgo-graphql-action-settings {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-}
-
 .wr-restgo-graphql-action-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+  gap: 7px;
   min-width: 0;
-  margin: 9px 0 0;
+  max-width: 720px;
+  margin: 18px 0 0;
   padding: 0;
   border: 0;
 }
 
 .wr-restgo-graphql-action-picker legend {
-  margin-bottom: 4px;
+  margin-bottom: 7px;
   padding: 0;
-  color: var(--wr-muted-text);
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 550;
 }
 
-.wr-restgo-graphql-editor
-  :is(.wr-restgo-graphql-action-picker, .wr-restgo-graphql-selection)
-  .wr-restgo-graphql-check {
+.wr-restgo-graphql-action-picker > p {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-action-picker .wr-restgo-graphql-check {
+  gap: 9px;
+  padding: 7px 9px;
+  border: 1px solid var(--wr-border);
+  border-radius: 5px;
+}
+
+.wr-restgo-graphql-action-picker .wr-restgo-graphql-check:has(input:checked) {
+  border-color: color-mix(in srgb, var(--wr-accent) 50%, var(--wr-border));
+  background: var(--wr-accent-soft);
+}
+
+.wr-restgo-graphql-action-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.wr-restgo-graphql-action-text strong {
+  font-weight: 550;
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-tree-toolbar-filters .wr-restgo-graphql-check {
   padding: 2px 4px;
   border-radius: 3px;
 }
 
 .wr-restgo-graphql-action-picker .wr-restgo-graphql-check:has(input:enabled),
-.wr-restgo-graphql-selection .wr-restgo-graphql-check {
+.wr-restgo-graphql-tree-toolbar-filters .wr-restgo-graphql-check {
   cursor: pointer;
 }
 
@@ -178,25 +266,345 @@
   background: var(--wr-button-hover);
 }
 
-.wr-restgo-graphql-check > span > small {
-  margin-inline-start: 5px;
+.wr-restgo-graphql-labels {
+  max-width: 640px;
+}
+
+.wr-restgo-graphql-labels > .wr-restgo-graphql-tree-search {
+  margin-block: 12px;
+}
+
+.wr-restgo-graphql-label-list {
+  border-block-start: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-label-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+  align-items: center;
+  gap: 10px;
+  padding-block: 6px;
+  border-block-end: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-label-row code {
+  color: var(--wr-text);
+  overflow-wrap: anywhere;
+}
+
+.wr-restgo-graphql-tree {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.wr-restgo-graphql-tree-toolbar {
+  display: grid;
+  gap: 4px;
+}
+
+.wr-restgo-graphql-tree-toolbar-filters,
+.wr-restgo-graphql-tree-toolbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-tree-search {
+  display: flex;
+  flex: 1 1 180px;
+  align-items: center;
+  gap: 7px;
+  max-width: 250px;
+  min-width: min(100%, 150px);
+  padding: 0 8px;
+  border: 1px solid var(--wr-border);
+  border-radius: 5px;
+  background: var(--wr-bg);
+}
+
+.wr-restgo-graphql-tree-search > .wr-icon {
+  flex: 0 0 14px;
+  width: 14px;
+  height: 14px;
+  color: var(--wr-muted-text);
+}
+
+.wr-restgo-graphql-tree-search input {
+  min-width: 0;
+  width: 100%;
+  padding-inline: 0 !important;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.wr-restgo-graphql-tree-search input:is(:focus, :focus-visible) {
+  outline: 0;
+  box-shadow: none;
+}
+
+.wr-restgo-graphql-tree-search:focus-within {
+  border-color: var(--wr-accent);
+  outline: 2px solid color-mix(in srgb, var(--wr-accent) 24%, transparent);
+}
+
+.wr-restgo-graphql-tree-count {
+  margin-inline-start: auto;
+  color: var(--wr-muted-text);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.wr-restgo-graphql-tree-toolbar-actions > .wr-restgo-button {
+  min-height: 28px;
+  padding: 4px 8px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--wr-muted-text);
+  font-size: 11px;
+}
+
+.wr-restgo-graphql-tree-toolbar-actions > .wr-restgo-button:hover:enabled {
+  border-color: var(--wr-border);
+  background: var(--wr-surface-hover);
+  color: var(--wr-text);
+}
+
+.wr-restgo-graphql-tree-toolbar-actions > .wr-restgo-button > .wr-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.wr-restgo-graphql-tree-view {
+  padding: 5px;
+  border: 1px solid var(--wr-border);
+  border-radius: 7px;
+  background: var(--wr-bg);
+}
+
+.wr-restgo-graphql-tree-row {
+  display: flex;
+  min-height: 25px;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--wr-text);
+  font-size: 12px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  transition: background-color 100ms ease;
+}
+
+.wr-restgo-graphql-tree-row.is-selected {
+  background: color-mix(in srgb, var(--wr-accent) 9%, transparent);
+}
+
+.wr-restgo-graphql-tree-row:is(:hover, :focus-within) {
+  background: var(--wr-surface-hover);
+}
+
+.wr-restgo-graphql-tree-children {
+  min-width: 0;
+}
+
+.wr-restgo-graphql-tree-children.is-root-children {
+  padding-inline-start: 2px;
+}
+
+.wr-restgo-graphql-tree-children.is-nested {
+  margin-inline-start: 12px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-tree-toggle,
+.wr-restgo-graphql-tree-toggle-placeholder {
+  display: grid;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 22px;
+  place-items: center;
+}
+
+.wr-restgo-graphql-tree-toggle,
+.wr-restgo-graphql-tree-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.wr-restgo-graphql-tree-toggle > .wr-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--wr-muted-text);
+}
+
+.wr-restgo-graphql-tree-toggle:not(:disabled):hover > .wr-icon {
+  color: var(--wr-accent);
+}
+
+.wr-restgo-graphql-tree-toggle:disabled,
+.wr-restgo-graphql-tree-name:disabled {
+  cursor: default;
+}
+
+.wr-restgo-graphql-tree-kind.wr-icon {
+  flex: 0 0 15px;
+  width: 15px;
+  height: 15px;
+}
+
+.wr-restgo-graphql-tree-kind.is-field {
+  width: 13px;
+  height: 13px;
+  color: var(--wr-muted-text);
+}
+
+.wr-restgo-graphql-tree-kind.is-relationship {
+  color: var(--wr-accent);
+}
+
+.wr-restgo-graphql-tree-kind.is-collection {
+  color: var(--wr-accent);
+}
+
+.wr-restgo-graphql-tree-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-align: start;
+  text-overflow: ellipsis;
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.wr-restgo-graphql-tree-name:not(:disabled):hover {
+  color: var(--wr-accent);
+  text-decoration: underline;
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-tree-field {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 7px;
+  min-height: 22px;
+  color: var(--wr-text);
+  cursor: pointer;
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-tree-row > .wr-restgo-graphql-tree-field {
+  flex: 1 1 auto;
+}
+
+.wr-restgo-graphql-tree-field > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-restgo-graphql-tree-field input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: var(--wr-accent);
+}
+
+.wr-restgo-graphql-editor .wr-restgo-graphql-tree-type {
+  max-width: 36%;
+  margin-inline-start: auto;
+  overflow: hidden;
+  color: var(--wr-muted-text);
+  font-size: 11px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-restgo-graphql-tree-selected {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--wr-muted-text);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wr-restgo-graphql-tree-badge {
+  flex: 0 0 auto;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--wr-accent-soft);
+  color: var(--wr-accent);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.wr-restgo-graphql-tree-badge.is-collection {
+  background: var(--wr-surface-hover);
+  color: var(--wr-text);
+}
+
+.wr-restgo-graphql-tree-select-all {
+  display: grid;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--wr-muted-text);
+  cursor: pointer;
+}
+
+.wr-restgo-graphql-tree-select-all:hover {
+  border-color: var(--wr-border);
+  color: var(--wr-accent);
+  background: var(--wr-surface-hover);
+}
+
+.wr-restgo-graphql-tree-select-all > .wr-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.wr-restgo-graphql-tree-note,
+.wr-restgo-graphql-tree-unavailable {
+  color: var(--wr-muted-text);
+  font-size: 11px;
+}
+
+.wr-restgo-graphql-tree-note {
+  margin: 0;
+  padding: 5px 8px;
+  border-inline-start: 2px solid var(--wr-accent);
+  border-radius: 0 4px 4px 0;
+  background: var(--wr-accent-soft);
+}
+
+.wr-restgo-graphql-tree-unavailable {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--wr-border);
+  border-radius: 5px;
+  background: var(--wr-surface);
+}
+
+.wr-restgo-graphql-tree-unavailable .wr-restgo-graphql-tree-field {
+  overflow-wrap: anywhere;
 }
 
 .wr-restgo-graphql-action-picker .wr-restgo-graphql-check:has(input:disabled) {
   color: var(--wr-muted-text);
-}
-
-.wr-restgo-graphql-action-settings .wr-restgo-button {
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 4px 4px 0 0;
-  background: transparent;
-  color: var(--wr-muted-text);
-}
-
-.wr-restgo-graphql-action-settings .wr-restgo-button[aria-pressed='true'] {
-  border-bottom-color: var(--wr-accent);
-  color: var(--wr-text);
 }
 
 .wr-restgo-graphql-remove-variant {
@@ -221,7 +629,6 @@
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: start;
-  max-width: 1040px;
   padding-block: 8px 4px;
   border-top: 1px solid var(--wr-border);
 }
@@ -250,6 +657,61 @@
   align-self: end;
 }
 
+.wr-restgo-graphql-choice-toolbar,
+.wr-restgo-graphql-choice-options {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.wr-restgo-graphql-choice-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.wr-restgo-graphql-row .wr-restgo-graphql-choice-toolbar .wr-restgo-graphql-check {
+  margin: 0;
+  padding-inline: 4px;
+}
+
+.wr-restgo-graphql-choice-toolbar .wr-restgo-button[aria-expanded='true'] {
+  background: var(--wr-button-hover);
+}
+
+.wr-restgo-graphql-choice-options {
+  display: grid;
+  gap: 8px;
+  max-width: 680px;
+  margin-block: 6px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-choice-source {
+  max-width: 220px;
+}
+
+.wr-restgo-graphql-choice-items,
+.wr-restgo-graphql-choice-item,
+.wr-restgo-graphql-choice-mappings {
+  display: grid;
+  gap: 6px;
+}
+
+.wr-restgo-graphql-choice-item {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+}
+
+.wr-restgo-graphql-choice-mappings {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+}
+
+.wr-restgo-graphql-choice-add {
+  justify-self: start;
+}
+
 .wr-restgo-graphql-editor .wr-restgo-graphql-match {
   display: flex;
   flex-wrap: wrap;
@@ -263,16 +725,11 @@
 }
 
 .wr-restgo-graphql-group-actions,
-.wr-restgo-graphql-pagination,
 .wr-restgo-graphql-editor-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-}
-
-.wr-restgo-graphql-pagination {
-  margin-top: 6px;
 }
 
 .wr-restgo-graphql-editor .wr-restgo-graphql-page-size {
@@ -292,7 +749,9 @@
 }
 
 .wr-restgo-graphql-endpoint {
-  min-width: 0;
+  display: inline-block;
+  max-width: 100%;
+  margin-block: 9px 0;
   padding: 3px 6px;
   border-radius: 4px;
   background: var(--wr-bg);
@@ -309,18 +768,54 @@
   color: var(--wr-danger);
 }
 
-.wr-restgo-graphql-editor > .wr-restgo-graphql-message {
-  margin: 0;
-}
-
 .wr-restgo-graphql-editor-actions {
   justify-content: flex-end;
-  padding-top: 10px;
-  border-top: 1px solid var(--wr-border);
+}
+
+.wr-restgo-graphql-save-state {
+  margin-inline-end: auto;
+  color: var(--wr-muted-text);
+  font-size: 11px;
 }
 
 .wr-restgo-graphql-editor .is-danger {
   color: var(--wr-danger);
+}
+
+@container restgo-graphql-options (min-width: 360px) {
+  .wr-restgo-graphql-sort-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  }
+
+  .wr-restgo-graphql-sort-row > label:first-child {
+    grid-column: auto;
+  }
+}
+
+@container restgo-graphql-action (min-width: 840px) {
+  .wr-restgo-graphql-result-layout:has(.wr-restgo-graphql-result-options) {
+    grid-template-columns: minmax(0, 1fr) clamp(270px, 30%, 400px);
+  }
+
+  .wr-restgo-graphql-result-options {
+    padding-block-start: 0;
+    padding-inline-start: 16px;
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--wr-border);
+  }
+}
+
+@container restgo-graphql-return (min-width: 830px) {
+  .wr-restgo-graphql-tree-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+  }
+
+  .wr-restgo-graphql-tree-toolbar-filters {
+    flex: 1 1 440px;
+  }
 }
 
 @container restgo-graphql-rules (min-width: 780px) {
@@ -332,6 +827,16 @@
     grid-template-columns:
       minmax(0, 1fr) minmax(0, 0.75fr) minmax(0, 1fr) minmax(0, 1.4fr)
       auto auto;
+  }
+
+  .wr-restgo-graphql-input-row:has(> .wr-restgo-graphql-choice-toolbar) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr) auto auto auto;
+  }
+
+  .wr-restgo-graphql-input-row > .wr-restgo-graphql-choice-toolbar {
+    grid-column: -3 / -2;
+    grid-row: 1;
+    margin-top: 18px;
   }
 
   .wr-restgo-graphql-row > :is(.wr-restgo-graphql-row-fields, .wr-restgo-graphql-parameters) {
@@ -351,7 +856,7 @@
 
 @container restgo-endpoint (max-width: 460px) {
   .wr-restgo-graphql-editor {
-    padding: 10px;
+    --wr-graphql-editor-inset: 12px;
   }
 }
 
@@ -370,10 +875,5 @@
 @container restgo-endpoint (max-width: 360px) {
   .wr-restgo-graphql-row-fields {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .wr-restgo-graphql-row-fields > button {
-    justify-self: start;
-    margin-top: 0;
   }
 }

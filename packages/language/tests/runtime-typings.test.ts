@@ -570,6 +570,7 @@ void source; void unsupportedBody; void unsupportedConnection;
   WebEdit,
   WebDate,
   WebFileUpload,
+  WebFileDownload,
   WebTimer,
   WebPayments,
   WebToast,
@@ -597,6 +598,7 @@ class EditorPage extends WebPage {
     payments: WebPayments,
     toast: WebToast,
     fileUpload: WebFileUpload,
+    fileDownload: WebFileDownload,
     videoUpload: WebVideoUpload,
     videoPlayer: WebVideoPlayer,
     textArea: WebTextArea,
@@ -633,6 +635,7 @@ panel./*@panel*/caption;
     payments./*@payments*/Pay;
     toast./*@toast*/Success;
     fileUpload./*@fileUpload*/upload;
+    fileDownload./*@fileDownload*/Download;
     videoUpload./*@videoUpload*/SendToRestGO;
     videoPlayer./*@videoPlayer*/LoadRestGo;
     textArea./*@textArea*/rows;
@@ -828,6 +831,7 @@ panel./*@panel*/caption;
       WebPayments: 'payments',
       WebToast: 'toast',
       WebFileUpload: 'fileUpload',
+      WebFileDownload: 'fileDownload',
       WebVideoUpload: 'videoUpload',
       WebVideoPlayer: 'videoPlayer',
       WebDataGrid: 'grid',

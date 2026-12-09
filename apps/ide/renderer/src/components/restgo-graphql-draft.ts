@@ -6,11 +6,17 @@ import {
   type GraphQLInput,
   type GraphQLOperationChoice,
   type GraphQLOperationSpec,
+  type GraphQLSelectionChoice,
   type GraphQLSchema,
   type GraphQLValueChoice,
   type ProjectGraphQLEndpoint,
   type ProjectGraphQLOperation,
 } from '@webrad/project-model';
+import type { WebGraphQLEditorChoice, WebGraphQLEditorChoices } from '@webrad/runtime';
+
+export function newFixedGraphQLEditorChoice(): WebGraphQLEditorChoice {
+  return { source: 'static', items: [{ label: '', value: '' }] };
+}
 
 export const GRAPHQL_ACTIONS = ['query', 'insert', 'update', 'delete'] as const;
 export type GraphQLAction = GraphQLOperationSpec['kind'];
@@ -71,8 +77,13 @@ export function newGraphQLAction(
   kind: GraphQLAction,
   choice: GraphQLOperationChoice,
   pageSize: number,
+  rootScalarFields: readonly Pick<GraphQLSelectionChoice, 'path'>[],
 ): OperationDraft {
-  return { id: defaultIdFactory(), name: '', spec: newGraphQLSpec(kind, pageSize, choice) };
+  return {
+    id: defaultIdFactory(),
+    name: '',
+    spec: newGraphQLSpec(kind, pageSize, choice, rootScalarFields),
+  };
 }
 
 export interface ParameterDraft {
@@ -81,6 +92,7 @@ export interface ParameterDraft {
   readonly required: boolean;
   readonly source: 'application' | 'default' | 'null';
   readonly value: string;
+  readonly editorChoice?: WebGraphQLEditorChoice;
 }
 
 export interface ConditionDraft extends ParameterDraft {
@@ -140,7 +152,10 @@ function editGraphQLOperation(operation: ProjectGraphQLOperation): OperationDraf
     spec: {
       ...spec,
       conditions: conditionGroupDraft(spec.conditions, runtime.parameters),
-      inputs: spec.inputs.map((input) => parameterDraft(input, runtime.parameters)),
+      inputs: spec.inputs.map((input) => ({
+        ...parameterDraft(input, runtime.parameters),
+        editorChoice: runtime.editorChoices?.[`/${input.field}`],
+      })),
     },
   };
 }
@@ -149,12 +164,11 @@ export function newGraphQLSpec(
   kind: GraphQLOperationSpec['kind'],
   pageSize: number,
   operation: GraphQLOperationChoice,
+  rootScalarFields: readonly Pick<GraphQLSelectionChoice, 'path'>[],
 ): OperationDraft['spec'] {
-  const fields = kind === 'query' ? operation.selection : [];
+  const fields = kind === 'query' ? rootScalarFields.filter(({ path }) => !path.includes('.')) : [];
   const firstField =
-    fields.find(({ path }) => path === 'id') ??
-    fields.find(({ path }) => !path.includes('.')) ??
-    fields[0];
+    fields.find(({ path }) => path === 'id') ?? fields.find(({ path }) => !path.includes('.'));
   return {
     kind,
     pageSize,
@@ -252,4 +266,13 @@ export function buildGraphQLSpec(
       ),
     ),
   };
+}
+
+export function graphQLEditorChoices(
+  spec: OperationDraft['spec'],
+): WebGraphQLEditorChoices | undefined {
+  const entries = spec.inputs.flatMap(({ field, editorChoice }) =>
+    editorChoice === undefined ? [] : [[`/${field}`, editorChoice] as const],
+  );
+  return entries.length === 0 ? undefined : Object.fromEntries(entries);
 }

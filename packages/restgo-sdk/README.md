@@ -74,13 +74,21 @@ for typed results, CurrentUser, Interaction events, restore, and refresh.
 - `auth.setSession({ token, expiresAt, refreshToken?, refreshExpiresAt? })`
   validates before replacement; supply both refresh fields together.
 - `auth.signOut()` revokes the session. Transient failure retains credentials.
-- `auth.signUp({ email, password, fullName?, active? })` uses public `/auth/users`,
+- `auth.signUp({ email, password, fullName?, active?, tag?, filter? })` uses public `/auth/users`,
   without an API token or automatic login. The server must permit registration;
   otherwise its HTTP rejection, such as 401, is returned.
 - Recovery, confirmation, and avatar methods follow the
   [account contracts](../../docs/restgo-sdk.md#registration-recovery-confirmation-and-avatars).
 - Auth events are `INITIAL_SESSION`, `SIGNED_IN`, `SIGNED_OUT`,
   `SESSION_VALIDATED`, `TOKEN_REFRESHED`, and `USER_UPDATED`.
+
+With RestGo 1.7.3 or later, the user and `CurrentUser` include the optional
+`privilegeTag`. Use `getPrivilegeTag()` to revalidate it, `listPrivileges()`
+to read the catalog, `listManageableUsers({ page?, pageSize?, q? })` to read
+delegated users and available assignments, and
+`updateUserPrivilege(userId, privilegeTag)` to assign an authorized tag. Those
+methods are available on both the client and `auth`. Catalog and delegation
+require the user's JWT. See the [user privileges guide](../../docs/restgo-sdk.md#user-privileges).
 
 Persistence options are `persistSession`, `sessionStorage` (`local`, `session`,
 `memory`), and `storageKey`. Records are bound to the normalized instance URL;
@@ -104,6 +112,7 @@ outside the browser contract. Never configure the server master credential here.
 ```ts
 const uploaded = await client.storage.upload(file, {
   name: 'document.pdf',
+  description: 'Signed contract',
   isPublic: false,
 });
 if (uploaded.error) throw uploaded.error;
@@ -116,6 +125,12 @@ Range, and public URLs. See the [method reference](../../docs/restgo-sdk.md#stor
 `list()` preserves either the original list or paginated
 `{ data, page, page_size, has_more }` envelope. Private operations need the
 Authentication JWT. Public URLs do not change file permissions.
+
+`storage.upload()` and `storage.update()` accept optional `description` (up to
+120 characters), `tag`, and `filter` (up to 30 characters each). Returned file
+metadata includes the populated fields. On update, omission preserves a field
+and an empty string clears it. List calls can combine exact matches for
+`tag` and `filter` using `storage.list({ tag: 'contract', filter: '2026' })`.
 
 Upload/update accept `onUploadProgress({ loaded, total, percentage,
 lengthComputable })`. Measurements include the entire multipart body. Unknown
@@ -158,6 +173,10 @@ The `videos` service adds SHA-256 binary chunking, confirmed progress, verified
 checkpoints, session refresh, explicit processing waits, library, metadata, jobs,
 HLS descriptors, and thumbnails. It uses Authentication JWT; public HLS/thumbnail
 access must explicitly select `{ public: true }`. See [Video Upload](../../docs/video-upload.md).
+
+Video creation, upload options, and metadata updates accept `tag` and `filter`.
+`videos.list()` supports exact matching on both fields. Resume keeps the values
+set when the existing upload session was created.
 
 Direct table queries, remote SQL, and bucket operations are outside these APIs.
 For IDE setup and complete integration details, use the

@@ -139,6 +139,7 @@ describe('MVP component metadata', () => {
             'WebApiClient',
             'WebGraphQLClient',
             'WebFileUpload',
+            'WebFileDownload',
             'WebVideoUpload',
             'WebReportBuilder',
           ].includes(type),
@@ -277,6 +278,7 @@ describe('MVP component metadata', () => {
       'WebTimer',
       'WebPayments',
       'WebFileUpload',
+      'WebFileDownload',
       'WebVideoUpload',
       'WebReportBuilder',
       'WebToast',
@@ -299,6 +301,9 @@ describe('MVP component metadata', () => {
     expect(upload.defaults).toEqual({
       accept: '',
       isPublic: false,
+      description: '',
+      tag: '',
+      filter: '',
       enabled: true,
     });
     expect(upload.properties.map((property) => property.name)).toEqual([
@@ -306,6 +311,9 @@ describe('MVP component metadata', () => {
       'accept',
       'enabled',
       'isPublic',
+      'description',
+      'tag',
+      'filter',
     ]);
     expect(upload.properties).toEqual(
       expect.arrayContaining([
@@ -327,7 +335,15 @@ describe('MVP component metadata', () => {
       expect.objectContaining({
         name: 'OnSuccess',
         eventDetailType: 'WebFileUploadResult',
-        eventDetailProperties: ['id', 'downloadUrl', 'url', 'isPublic'],
+        eventDetailProperties: [
+          'id',
+          'downloadUrl',
+          'url',
+          'isPublic',
+          'description',
+          'tag',
+          'filter',
+        ],
       }),
       expect.objectContaining({
         name: 'OnProgress',

@@ -24,8 +24,9 @@ metadata, jobs, and HLS descriptors. The nonvisual `WebVideoUpload` integrates i
 with Designer, Monaco, and Preview. These routes use the Authentication session,
 never the application API token. See [Video Upload](video-upload.md).
 
-The GraphQL Client exposes typed queries and mutations under `operation`.
-Each selected operation has typed `parameter` fields and an `execute()` method.
+The GraphQL Client exposes typed queries and mutations from its attached
+endpoints under `operation`. Each operation has typed `parameter` fields and an
+`execute()` method.
 Saved operations run against a published RestGo database with the application's
 Authentication session. See [RestGo GraphQL in WebRAD](restgo-graphql.md).
 
@@ -108,10 +109,9 @@ session/memory modes or disabled persistence. Ordinary exported applications
 continue to use their own browser storage and receive no Preview capability.
 
 Open **RestGo integration** through the database icon in the activity rail.
-**Connection** separates the **Application connection** card from the IDE-only
-**Administrative access** and **Development login** cards. These cards appear
-in one column and fill the available workspace width. Related fields appear side
-by side when space allows and stack in narrow workspaces.
+**Connection** has **Application**, **Administration**, and **Development login**
+tabs. Application settings fill the work area, with related fields side by side
+when space allows. **Apply configuration** stays in view while the settings scroll.
 
 - Enable **Use RestGO in this application** and enter the HTTP(S) instance URL.
   Reverse-proxy prefixes, such as `https://example.com/backend`, are preserved.
@@ -139,7 +139,7 @@ on the server; an application token is part of exported project code.
 
 ## Endpoint administration in the IDE
 
-Set a separate administrative API token in **Connection**. **Connect admin** checks
+Set a separate administrative API token in **Connection > Administration**. **Connect admin** checks
 permission against the saved integration URL. Apply URL changes before connecting.
 The token stays in Electron's main process. Optional remembering uses encrypted
 OS storage in the local IDE profile after the connection is verified; if secure
@@ -153,9 +153,9 @@ the token, check that it is active and still has administrative permission.
 **Disconnect** removes the remembered credential. It never enters `.wrproj`,
 API Client operations, Preview, or Build.
 
-In **Endpoints**, **Endpoint details** identifies the slug/version and **HTTP
-methods** configures each handler. Select a method tab and add its handler if
-needed, then choose **SQL script** or an existing **API Operation**. Saved methods
+In **Endpoints**, **Overview** holds the slug and version. Select an HTTP method
+tab and add its handler if needed, then choose **SQL script** or an existing
+**API Operation**. Saved methods
 show their activation state and a method-specific activation action.
 
 The endpoint list has a database filter combined with its text search. It
@@ -164,13 +164,13 @@ the catalog, and preserves a user's manual selection during the workspace
 session. Database filtering uses publication links, including inactive
 publications. Choose **All databases** to include endpoints without publications.
 
-**Edit SQL** opens a dedicated editor with a compact preview left in the main
-workspace. **Apply SQL** (Ctrl+Enter) updates the endpoint draft; **Cancel** or
-Escape discards unapplied SQL and returns focus to the launch button. **Save
-endpoint** sends every configured method to RestGO. SQL is not executed by this
-editor. Draft edits are included in the IDE's pending-edit tracking.
+Edit the SQL directly in the method tab. Monaco highlights PostgreSQL syntax
+using the current IDE theme. Each method keeps its own draft when
+you switch tabs. **Discard changes** restores the saved endpoint configuration.
+**Save endpoint** sends every configured method to RestGO. SQL is not executed
+by this editor. Draft edits are included in the IDE's pending-edit tracking.
 
-**Publication & access** lists the endpoint's database publications. Use **Add
+The **Publication** tab lists the endpoint's database publications. Use **Add
 publication** or **Edit access** to open the database and credential form.
 Publishing binds the group to a database, selects JWT/API Token/public access,
 and activates required records. All methods share the publication access policy.
@@ -182,7 +182,8 @@ credential**. Selecting another database loads its saved authentication policy
 when a publication already exists. The initial publication form prefers the
 application's configured default database when that database is active.
 **Published APIs** lists routes, database, version, method, authentication, and
-availability. Only active routes with active database/endpoint and any required
+availability. Search and database filters stay visible while the catalog scrolls.
+Only active routes with active database/endpoint and any required
 API Operation can be imported.
 
 Add/open an **API Client** and choose **Import from RestGo**. Import preserves
@@ -261,14 +262,15 @@ Failed login returns `sucess: false` even if an earlier session is still valid.
 The optional third argument, `remember`, defaults to `false`; the server determines
 credential lifetime, while Project Settings controls browser persistence.
 
-| Shortcut                            | Result in `data`                         |
-| ----------------------------------- | ---------------------------------------- |
-| `login(email, password, remember?)` | Authenticated session, user, and tokens. |
-| `logout()`                          | Session revocation result.               |
-| `getSession()`                      | Server-validated session or `null`.      |
-| `getUser()`                         | Server-validated user or `null`.         |
-| `refreshSession()`                  | Rotated session and credentials.         |
-| `onAuthStateChange(callback)`       | Directly returns `{ unsubscribe }`.      |
+| Shortcut                            | Result in `data`                          |
+| ----------------------------------- | ----------------------------------------- |
+| `login(email, password, remember?)` | Authenticated session, user, and tokens.  |
+| `logout()`                          | Session revocation result.                |
+| `getSession()`                      | Server-validated session or `null`.       |
+| `getUser()`                         | Server-validated user or `null`.          |
+| `getPrivilegeTag()`                 | Server-validated privilege tag or `null`. |
+| `refreshSession()`                  | Rotated session and credentials.          |
+| `onAuthStateChange(callback)`       | Directly returns `{ unsubscribe }`.       |
 
 Async methods return `{ data, error }`; `login()` also includes `sucess`. The same
 shortcuts exist on clients created with `createClient()`, alongside `auth` methods.
@@ -389,7 +391,7 @@ outside these events.
 const user = RestGO.CurrentUser;
 if (user) {
   Message(user.nome);
-  // Also: user.email, user.id, user.emailconfirmed, user.ativo.
+  // Also available: user.email, user.id, user.emailconfirmed, user.ativo, user.privilegeTag.
 }
 ```
 
@@ -403,6 +405,78 @@ It returns `null` without a session or during initial restoration. Await
 `RestGO.auth.ready` to wait for restoration. Reading does not make a request or
 prove current server validity; use `getUser()` for that. Independent clients
 expose the same property.
+
+## Tag and filter metadata
+
+RestGo instances with metadata support accept optional `tag` and `filter` fields
+of up to 30 characters. Keep them unset when targeting older servers.
+
+```ts
+const profile = await RestGO.auth.updateUser({ tag: 'customer', filter: '' });
+if (profile.error) throw profile.error;
+Message(RestGO.CurrentUser?.tag ?? 'No tag');
+
+const files = await RestGO.storage.list({ tag: 'contract', filter: '2026' });
+const videos = await RestGO.videos.list({ tag: 'lesson', filter: '2026' });
+```
+
+`auth.signUp()` and **WebLogin → Behavior → Registration metadata** can supply
+these values. WebLogin also accepts code overrides through `registrationTag`
+and `registrationFilter`. Login and registration events,
+user responses, and `RestGO.CurrentUser` expose the fields when present. Editing
+only these fields preserves sessions and pending account links on updated RestGo
+servers.
+
+Files use multipart fields on `storage.upload()` and `storage.update()`. Videos
+use JSON on `videos.uploads.create()` and `videos.update()`. Both list methods
+combine exact metadata filters with their existing search and pagination. Omit a
+field to keep its value on update. JSON profile and video updates also accept
+`null` to preserve a value. An empty string clears the field.
+
+## User privileges
+
+RestGo 1.7.3 and later include the case-sensitive `privilegeTag` on the user
+returned from login, session validation, refresh, and profile edits. The last
+confirmed tag is also available on `RestGO.CurrentUser?.privilegeTag`. Use
+`getPrivilegeTag()` for a server-validated read. Its data is `null` without an
+authenticated session or when the server omits the tag.
+
+```ts
+const privilege = await RestGO.getPrivilegeTag();
+if (privilege.error) throw privilege.error;
+Message(privilege.data ?? 'No privilege assigned');
+```
+
+These methods are available on `RestGO`, on `RestGO.auth`, and on independent
+SDK clients. Catalog and delegation requests use the signed-in user's JWT.
+
+| Method                                                   | RestGo endpoint                        | Result                                                                            |
+| -------------------------------------------------------- | -------------------------------------- | --------------------------------------------------------------------------------- |
+| `listPrivileges({ signal? })`                            | `GET /auth/privileges`                 | Catalog entries with `tag`, `name`, and `description`.                            |
+| `listManageableUsers({ page?, pageSize?, q?, signal? })` | `GET /auth/delegation/users`           | A page of users the caller may manage and `assignablePrivileges` for this caller. |
+| `updateUserPrivilege(userId, privilegeTag, { signal? })` | `PUT /auth/delegation/users/{id}/role` | The target user's UUID and assigned tag.                                          |
+
+For example, to load the first page of manageable accounts and assign a tag
+selected by the operator:
+
+```ts
+const users = await RestGO.listManageableUsers({ page: 1, pageSize: 25 });
+if (users.error) throw users.error;
+const { data: accounts, assignablePrivileges } = users.data;
+const target = accounts[0];
+const privilege = assignablePrivileges.find(({ tag }) => tag === 'financeiro');
+if (target && privilege) {
+  const updated = await RestGO.updateUserPrivilege(target.id, privilege.tag);
+  if (updated.error) throw updated.error;
+  Message(updated.data.privilegeTag);
+}
+```
+
+Configure delegation in the RestGo dashboard. The assignment endpoint checks
+the signed-in user's permission to manage both the target's existing privilege
+and the requested privilege. It returns HTTP 403 for denied changes and 404
+when the target is unavailable to the caller. The caller's identity stays bound
+to the original request, and the assignment result describes the target user.
 
 ## Session refresh
 

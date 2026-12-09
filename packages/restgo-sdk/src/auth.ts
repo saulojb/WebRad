@@ -1,16 +1,27 @@
 import { failure, isRecord, success, type RestGoError, type RestGoResult } from './errors';
 import {
+  isRestGoManageableUsersPage,
+  isRestGoPrivilegeAssignment,
+  isRestGoPrivilegeList,
+  isRestGoPrivilegeTag,
+  isRestGoPrivilegeUserId,
+} from './privileges';
+import {
   credentials,
   isStoredSession,
   RestGoSessionStore,
   type StoredSession,
 } from './session-storage';
-import { type RestGoTransport } from './transport';
+import type { RestGoTransport, TransportRequest } from './transport';
 import type {
   RestGoAuthEvent,
   RestGoClientOptions,
   RestGoCurrentUser,
   RestGoManagedUser,
+  RestGoManageableUsersOptions,
+  RestGoManageableUsersPage,
+  RestGoPrivilege,
+  RestGoPrivilegeAssignment,
   RestGoRequestOptions,
   RestGoSession,
   RestGoSignInInput,
@@ -31,7 +42,10 @@ function isUser(value: unknown): value is RestGoUser {
     typeof value.fullName === 'string' &&
     (value.avatarUrl === null || typeof value.avatarUrl === 'string') &&
     typeof value.active === 'boolean' &&
-    typeof value.emailConfirmed === 'boolean'
+    typeof value.emailConfirmed === 'boolean' &&
+    (value.tag === undefined || typeof value.tag === 'string') &&
+    (value.filter === undefined || typeof value.filter === 'string') &&
+    (value.privilegeTag === undefined || isRestGoPrivilegeTag(value.privilegeTag))
   );
 }
 
@@ -71,6 +85,7 @@ export class RestGoAuthClient {
         token: string;
         generation: number;
         promise: Promise<RestGoResult<RestGoSession | null>>;
+        next?: Promise<RestGoResult<RestGoSession | null>>;
       }
     | undefined;
 
@@ -142,6 +157,9 @@ export class RestGoAuthClient {
           id: user.id,
           emailconfirmed: user.emailConfirmed,
           ativo: user.active,
+          ...(user.tag === undefined ? {} : { tag: user.tag }),
+          ...(user.filter === undefined ? {} : { filter: user.filter }),
+          ...(user.privilegeTag === undefined ? {} : { privilegeTag: user.privilegeTag }),
         })
       : null;
   }
@@ -467,15 +485,24 @@ export class RestGoAuthClient {
     }, false);
   }
 
-  /** Always asks the server; JWT expiry metadata is not proof of an active session. */
-  getSession(): Promise<RestGoResult<RestGoSession | null>> {
+  /** Validates with the server. `fresh` requires a check started after this call. */
+  getSession({ fresh = false }: { fresh?: boolean } = {}): Promise<
+    RestGoResult<RestGoSession | null>
+  > {
     if (this.disposed || this.closing) return Promise.resolve(this.cancelled());
     const token = this.token();
     if (!token) return Promise.resolve(success(null));
-    if (this.validation?.token === token && this.validation.generation === this.generation) {
-      return this.validation.promise;
-    }
     const generation = this.generation;
+    const active = this.validation;
+    if (active?.token === token && active.generation === generation) {
+      if (!fresh) return active.promise;
+      // Wait for the old result to settle before reading again, so it cannot
+      // replace the session from the new check. Share that check across callers.
+      active.next ??= active.promise.then(() =>
+        generation === this.generation ? this.getSession() : this.cancelled(),
+      );
+      return active.next;
+    }
     const promise = this.validate(token, generation);
     this.validation = { token, generation, promise };
     void promise.then(() => {
@@ -530,6 +557,89 @@ export class RestGoAuthClient {
   async getUser(): Promise<RestGoResult<RestGoUser | null>> {
     const result = await this.getSession();
     return result.error ? result : success(result.data?.user ?? null);
+  }
+
+  /** Revalidate the session and read its current tag. */
+  async getPrivilegeTag(): Promise<RestGoResult<string | null>> {
+    const result = await this.getSession();
+    return result.error ? result : success(result.data?.user.privilegeTag ?? null);
+  }
+
+  /** Read the instance's privilege catalog with the user's JWT. */
+  async listPrivileges({ query, signal, headers }: RestGoRequestOptions = {}): Promise<
+    RestGoResult<RestGoPrivilege[]>
+  > {
+    const result = await this.privilegeRequest('/auth/privileges', { query, signal, headers });
+    if (result.error) return result;
+    return isRestGoPrivilegeList(result.data)
+      ? success(result.data)
+      : failure('RestGo returned an invalid privilege catalog.', 'INVALID_RESPONSE');
+  }
+
+  /** List active accounts the signed-in user can manage and their assignable privileges. */
+  async listManageableUsers(
+    options: RestGoManageableUsersOptions = {},
+  ): Promise<RestGoResult<RestGoManageableUsersPage>> {
+    const { page, pageSize, q, signal } = options;
+    const result = await this.privilegeRequest('/auth/delegation/users', {
+      query: { page, page_size: pageSize, q },
+      signal,
+    });
+    if (result.error) return result;
+    return isRestGoManageableUsersPage(result.data)
+      ? success(result.data)
+      : failure('RestGo returned an invalid manageable users page.', 'INVALID_RESPONSE');
+  }
+
+  /** Assign a tag to a different user through the server's delegation policy. */
+  async updateUserPrivilege(
+    userId: string,
+    privilegeTag: string,
+    { query, signal, headers }: RestGoRequestOptions = {},
+  ): Promise<RestGoResult<RestGoPrivilegeAssignment>> {
+    if (!isRestGoPrivilegeUserId(userId) || !isRestGoPrivilegeTag(privilegeTag)) {
+      return failure('Provide a user UUID and a valid privilege tag.', 'INVALID_ARGUMENT');
+    }
+    const result = await this.privilegeRequest(
+      `/auth/delegation/users/${encodeURIComponent(userId)}/role`,
+      { query, signal, headers, method: 'PUT', body: { privilegeTag }, retryUnauthorized: false },
+    );
+    if (result.error) return result;
+    if (
+      !isRestGoPrivilegeAssignment(result.data) ||
+      result.data.id.toLowerCase() !== userId.toLowerCase() ||
+      result.data.privilegeTag !== privilegeTag
+    ) {
+      return failure('RestGo returned an invalid privilege assignment.', 'INVALID_RESPONSE');
+    }
+    return success(result.data);
+  }
+
+  private async privilegeRequest(
+    path: string,
+    options: TransportRequest,
+  ): Promise<RestGoResult<unknown>> {
+    if (this.disposed || this.closing) return this.cancelled();
+    const generation = this.generation;
+    let actor = this.current?.user.id;
+    if (!actor && this.restored) {
+      const validated = await this.getUser();
+      if (generation !== this.generation || this.closing) return this.cancelled();
+      if (validated.error) return validated;
+      actor = validated.data?.id;
+    }
+    if (!actor) return failure('A user session is required.', 'AUTH_REQUIRED', 401);
+    if (actor !== this.current?.user.id) return this.cancelled();
+    const result = await this.transport.request<unknown>(path, {
+      ...options,
+      auth: 'session',
+      sessionAuthority: true,
+      requireStableSession: true,
+    });
+    if (generation !== this.generation || (!result.error && actor !== this.current?.user.id)) {
+      return this.cancelled();
+    }
+    return result;
   }
 
   async setSession(input: StoredSession): Promise<RestGoResult<RestGoSession>> {

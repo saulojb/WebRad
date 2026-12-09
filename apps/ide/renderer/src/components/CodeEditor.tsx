@@ -8,17 +8,19 @@ import {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useState,
   useRef,
   useSyncExternalStore,
   type ReactElement,
 } from 'react';
 import { PackageDefinitionDialog, type PackageDefinitionTarget } from './PackageDefinitionDialog';
 import { observeMonacoFontMetrics } from '../monaco-font-metrics';
+import { registerMonacoActiveFunction } from '../monaco-active-function';
 import { registerMonacoContextEnter } from '../monaco-context-enter';
 import { synchronizeMonacoModel } from '../monaco-model-sync';
 import { restoreMonacoViewState } from '../monaco-view-state';
 import { createDebugHoverProvider, type DebugHoverContext } from '../debugger-hover';
-import type { IdeCommand } from '../../../shared/contracts';
+import { EDITOR_COMMAND_ACTIONS, isEditorEditCommand } from '../workbench-commands';
 import type {
   DebugBreakpoint,
   DebugLocation,
@@ -84,22 +86,11 @@ interface CodeEditorProps {
   readonly onSave: () => void;
 }
 
-const EDITOR_COMMAND_ACTIONS = {
-  'edit.undo': 'undo',
-  'edit.redo': 'redo',
-  'edit.copy': 'editor.action.clipboardCopyAction',
-  'edit.cut': 'editor.action.clipboardCutAction',
-  'edit.paste': 'editor.action.clipboardPasteAction',
-  'edit.delete': 'deleteRight',
-} as const satisfies Partial<Record<IdeCommand, string>>;
-
-function isEditorEditCommand(command: unknown): command is keyof typeof EDITOR_COMMAND_ACTIONS {
-  return typeof command === 'string' && Object.hasOwn(EDITOR_COMMAND_ACTIONS, command);
-}
-
 const BUILD_MARKER_OWNER = 'webrad-build';
 const managedModelUris = new Set<string>();
 const buildMarkerUris = new Set<string>();
+const ACTIVE_FUNCTION_HIGHLIGHT_KEY = 'webrad:ide:active-function-highlight';
+
 const modelViewStates = new Map<string, monacoApi.editor.ICodeEditorViewState>();
 let appliedNavigationRequest: { readonly resource: string; readonly requestId: number } | null =
   null;
@@ -302,14 +293,13 @@ function editorOptions(label: string): monacoApi.editor.IStandaloneEditorConstru
     quickSuggestions: { comments: 'off', other: 'on', strings: 'on' },
     quickSuggestionsDelay: 100,
     renderFinalNewline: 'on',
-    renderLineHighlight: 'all',
+    renderLineHighlight: 'none',
     renderValidationDecorations: 'on',
     renderWhitespace: 'selection',
-    rulers: [100],
     screenReaderAnnounceInlineSuggestion: true,
     scrollBeyondLastLine: false,
     // Cached line widths can change on remount; keep vertical geometry independent of them.
-    scrollbar: { ignoreHorizontalScrollbarInContentHeight: true },
+    scrollbar: { ignoreHorizontalScrollbarInContentHeight: true, useShadows: false },
     selectionHighlight: true,
     'semanticHighlighting.enabled': true,
     showDeprecated: true,
@@ -317,12 +307,7 @@ function editorOptions(label: string): monacoApi.editor.IStandaloneEditorConstru
     showUnused: true,
     smoothScrolling: false,
     snippetSuggestions: 'inline',
-    stickyScroll: {
-      defaultModel: 'outlineModel',
-      enabled: true,
-      maxLineCount: 5,
-      scrollWithEditor: true,
-    },
+    stickyScroll: { enabled: false },
     suggest: {
       insertMode: 'replace',
       localityBonus: true,
@@ -367,6 +352,25 @@ export function CodeEditor({
   onCursorChange,
   onSave,
 }: CodeEditorProps): ReactElement {
+  const [highlightActiveFunction, setHighlightActiveFunction] = useState(() => {
+    try {
+      return window.localStorage.getItem(ACTIVE_FUNCTION_HIGHLIGHT_KEY) !== 'off';
+    } catch {
+      return true;
+    }
+  });
+  const highlightEnabledRef = useRef(highlightActiveFunction);
+  const activeFunctionHighlightRef = useRef<monacoApi.IDisposable | null>(null);
+
+  function updateActiveFunctionHighlight(
+    editor: monacoApi.editor.IStandaloneCodeEditor | null,
+    enabled: boolean,
+  ): void {
+    activeFunctionHighlightRef.current?.dispose();
+    activeFunctionHighlightRef.current =
+      editor !== null && enabled ? registerMonacoActiveFunction(editor) : null;
+  }
+
   const editorRef = useRef<monacoApi.editor.IStandaloneCodeEditor | null>(null);
   const definitionEditorRef = useRef<monacoApi.editor.IStandaloneCodeEditor | null>(null);
   const definitionNavigation = useMemo(
@@ -753,7 +757,10 @@ export function CodeEditor({
 
   const beforeMount = (): void => {
     configureMonaco();
-    synchronizeMonacoExtraLibraries(extraLibrariesRef.current);
+    synchronizeMonacoExtraLibraries(
+      extraLibrariesRef.current,
+      Object.keys(projectSourcesRef.current),
+    );
     synchronizeProjectModels();
   };
 
@@ -769,6 +776,7 @@ export function CodeEditor({
           return definitionNavigationRef.current.open(key, selection);
         },
       }),
+      { dispose: () => updateActiveFunctionHighlight(null, false) },
       registerMonacoContextEnter(editor),
       observeMonacoFontMetrics(editor),
       monacoApi.languages.registerHoverProvider(
@@ -901,9 +909,13 @@ export function CodeEditor({
       }),
     ];
     synchronizeProjectModels();
-    synchronizeMonacoExtraLibraries(extraLibrariesRef.current);
+    synchronizeMonacoExtraLibraries(
+      extraLibrariesRef.current,
+      Object.keys(projectSourcesRef.current),
+    );
     synchronizeBuildMarkers(buildProblemsRef.current);
     activateProjectModel(editor, true);
+    updateActiveFunctionHighlight(editor, highlightEnabledRef.current);
     synchronizeDebuggerDecorations();
     publishMarkers();
   };
@@ -921,7 +933,7 @@ export function CodeEditor({
   }, [activateProjectModel, path, projectSources, publishMarkers, synchronizeProjectModels]);
 
   useEffect(() => {
-    synchronizeMonacoExtraLibraries(extraLibraries);
+    synchronizeMonacoExtraLibraries(extraLibraries, Object.keys(projectSourcesRef.current));
   }, [extraLibraries]);
 
   useEffect(() => {
@@ -1010,6 +1022,24 @@ export function CodeEditor({
             </span>
           ))}
         </nav>
+        <label className="wr-code-block-highlight">
+          <input
+            type="checkbox"
+            checked={highlightActiveFunction}
+            onChange={(event) => {
+              const enabled = event.currentTarget.checked;
+              highlightEnabledRef.current = enabled;
+              setHighlightActiveFunction(enabled);
+              updateActiveFunctionHighlight(editorRef.current, enabled);
+              try {
+                window.localStorage.setItem(ACTIVE_FUNCTION_HIGHLIGHT_KEY, enabled ? 'on' : 'off');
+              } catch {
+                // The control still works when browser storage is unavailable.
+              }
+            }}
+          />
+          Highlight block
+        </label>
         <span className="wr-code-shortcuts" aria-label="Editor shortcuts">
           <kbd>Ctrl+Space</kbd> IntelliSense
           <kbd>F8</kbd> Next problem

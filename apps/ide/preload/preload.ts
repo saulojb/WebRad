@@ -9,6 +9,7 @@ import type {
 } from '../shared/package-contracts';
 import type { NativeBuildProgress, NativeBuildResponse } from '../shared/native-build-contracts';
 import type { NativePrerequisiteReport } from '@webrad/native-build/contracts';
+import type { RestGoPrivilege } from '@webrad/restgo-sdk';
 import type { RestGoDevelopmentStatus } from '../shared/restgo-development';
 import type { GraphQLSchema, ProjectAsset } from '@webrad/project-model';
 import type { ExternalLinkTarget } from '../shared/external-links';
@@ -145,6 +146,10 @@ const bridge: WebRadBridge = {
       ipcRenderer.invoke('webrad:restgo-development:logout', request) as Promise<void>,
     token: (request) =>
       ipcRenderer.invoke('webrad:restgo-development:token', request) as Promise<string>,
+    privileges: (request) =>
+      ipcRenderer.invoke('webrad:restgo-development:privileges', request) as Promise<
+        readonly RestGoPrivilege[]
+      >,
   },
   updates: {
     getState: () => ipcRenderer.invoke('webrad:updates:state') as Promise<UpdateState>,
@@ -223,6 +228,19 @@ const bridge: WebRadBridge = {
     create: (request: CreateProjectRequest) =>
       ipcRenderer.invoke('webrad:project:create', request) as Promise<ProjectSession | null>,
     open: () => ipcRenderer.invoke('webrad:project:open') as Promise<ProjectSession | null>,
+    onOpenRequested: (listener: (id: number) => void) => {
+      const handler = (_event: unknown, id: unknown) => {
+        if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) listener(id);
+      };
+      ipcRenderer.on('webrad:project:open-requested', handler);
+      return () => ipcRenderer.removeListener('webrad:project:open-requested', handler);
+    },
+    respondToOpenRequest: (id: number, accepted: boolean) =>
+      ipcRenderer.invoke(
+        'webrad:project:respond-to-open',
+        id,
+        accepted,
+      ) as Promise<ProjectSession | null>,
     restore: () => ipcRenderer.invoke('webrad:project:restore') as Promise<ProjectSession | null>,
     save: (request: SaveProjectRequest) =>
       ipcRenderer.invoke('webrad:project:save', request) as Promise<ProjectSession>,

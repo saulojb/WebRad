@@ -1612,6 +1612,9 @@ const webFileUpload: ComponentDefinition = {
   defaults: {
     accept: '',
     isPublic: false,
+    description: '',
+    tag: '',
+    filter: '',
     enabled: true,
   },
   properties: [
@@ -1644,12 +1647,47 @@ const webFileUpload: ComponentDefinition = {
       description:
         'Default visibility when uploading. Private files require authorized access; upload options can override this value.',
     },
+    {
+      name: 'description',
+      label: 'Description',
+      type: 'string',
+      category: 'Storage',
+      source: 'props',
+      defaultValue: '',
+      description: 'Optional RestGo file description, up to 120 characters.',
+    },
+    {
+      name: 'tag',
+      label: 'Tag',
+      type: 'string',
+      category: 'Storage',
+      source: 'props',
+      defaultValue: '',
+      description: 'Optional RestGo metadata, up to 30 characters.',
+    },
+    {
+      name: 'filter',
+      label: 'Filter',
+      type: 'string',
+      category: 'Storage',
+      source: 'props',
+      defaultValue: '',
+      description: 'Optional RestGo metadata, up to 30 characters.',
+    },
   ],
   events: [
     event('OnChange', 'Selection', { eventDetailType: 'WebFileUploadChangeEventDetail' }),
     event('OnSuccess', 'Upload', {
       eventDetailType: 'WebFileUploadResult',
-      eventDetailProperties: ['id', 'downloadUrl', 'url', 'isPublic'],
+      eventDetailProperties: [
+        'id',
+        'downloadUrl',
+        'url',
+        'isPublic',
+        'description',
+        'tag',
+        'filter',
+      ],
     }),
     event('OnProgress', 'Upload', {
       eventDetailType: 'WebFileUploadProgressEventDetail',
@@ -1659,6 +1697,33 @@ const webFileUpload: ComponentDefinition = {
     event('OnComplete', 'Upload', {
       eventDetailType: 'WebFileUploadCompleteEventDetail',
       eventDetailProperties: ['result', 'error'],
+    }),
+  ],
+};
+
+const webFileDownload: ComponentDefinition = {
+  type: 'WebFileDownload',
+  displayName: 'File Download',
+  namePrefix: 'FileDownload',
+  palette: { category: nonvisualCategory, caption: 'File Download' },
+  icon: 'file-down',
+  visual: false,
+  instanceScopedRuntimeId: true,
+  canHaveChildren: false,
+  defaultEvent: 'OnPercentChange',
+  defaultBounds: { width: 32, height: 32 },
+  defaults: {},
+  properties: [
+    { name: 'name', label: 'Name', type: 'string', category: 'Identity', source: 'node' },
+  ],
+  events: [
+    event('OnStart', 'Download', { eventDetailType: 'WebFileDownloadStartEventDetail' }),
+    event('OnFinished', 'Download', {
+      eventDetailType: 'WebFileDownloadResult',
+      eventDetailProperties: ['fileName', 'bytes'],
+    }),
+    event('OnPercentChange', 'Download', {
+      eventDetailType: 'WebFileDownloadPercentChangeEventDetail',
     }),
   ],
 };
@@ -2569,12 +2634,12 @@ const webGraphQLClient: ComponentDefinition = {
   defaultEvent: null,
   designerAction: 'graphql-client-configurator',
   defaultBounds: apiClientBounds,
-  defaults: { graphQLOperationIds: { endpoint: null } },
+  defaults: { graphQLOperationIds: { endpoints: [] } },
   properties: [
     { name: 'name', label: 'Name', type: 'string', category: 'Identity', source: 'node' },
     {
       name: 'graphQLOperationIds',
-      label: 'Endpoint',
+      label: 'Endpoints',
       type: 'graphql-client-config',
       category: 'GraphQL Client',
       source: 'props',
@@ -2606,6 +2671,7 @@ const webDataGrid: ComponentDefinition = {
     collapseWhenHidden: true,
     enabled: true,
     dataGridConfig: createDefaultDataGridConfiguration(),
+    autoLoad: true,
   },
   properties: [
     ...geometryProperties(dataGridBounds),
@@ -2619,6 +2685,16 @@ const webDataGrid: ComponentDefinition = {
       description:
         'Configure data bindings, columns, cursor pagination, and optional GraphQL editing.',
       designerAction: 'data-grid-configurator',
+    },
+    {
+      name: 'autoLoad',
+      label: 'GraphQL auto load',
+      type: 'boolean',
+      category: 'Data Grid',
+      source: 'props',
+      defaultValue: true,
+      description:
+        'Automatically load the bound GraphQL query when the source, session, or client parameters change.',
     },
   ],
   events: [
@@ -2718,6 +2794,7 @@ export const MVP_COMPONENT_TYPES = [
   'WebTimer',
   'WebPayments',
   'WebFileUpload',
+  'WebFileDownload',
   'WebVideoUpload',
   'WebVideoPlayer',
   'WebReportBuilder',
@@ -2757,6 +2834,7 @@ const mvpComponentDefinitions: readonly ComponentDefinition[] = [
   webTimer,
   webPayments,
   webFileUpload,
+  webFileDownload,
   webVideoUpload,
   webVideoPlayer,
   webReportBuilder,

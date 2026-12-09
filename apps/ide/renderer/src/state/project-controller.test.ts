@@ -60,6 +60,7 @@ function fakeBridge(session: ProjectSession): WebRadBridge {
       login: vi.fn(),
       logout: vi.fn(),
       token: vi.fn(),
+      privileges: vi.fn(async () => []),
     },
     restgoAdmin: {
       status: vi.fn(async (request) => ({
@@ -84,6 +85,8 @@ function fakeBridge(session: ProjectSession): WebRadBridge {
       restore: vi.fn(async () => null),
       create: vi.fn(async () => session),
       open: vi.fn(async () => session),
+      onOpenRequested: () => () => undefined,
+      respondToOpenRequest: vi.fn(async () => null),
       save: vi.fn(async (request) => ({ ...session, ...request })),
       saveAs: vi.fn(async (request) => ({ ...session, ...request })),
       release: vi.fn(async () => undefined),

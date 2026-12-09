@@ -40,6 +40,7 @@ async function ready(window: BrowserWindow, expression: string): Promise<void> {
       const instance = configuration?.querySelector('input[type="url"]');
       const development = document.querySelector('.wr-restgo-development-login');
       const fieldset = development?.querySelector('fieldset');
+      const graphQLClient = document.querySelector('.wr-graphql-client-dialog[open]');
       return {
         viewport: { width: innerWidth, height: innerHeight },
         dialog: document.querySelector('.wr-api-client-dialog') !== null,
@@ -47,6 +48,15 @@ async function ready(window: BrowserWindow, expression: string): Promise<void> {
         notes: [...document.querySelectorAll('.wr-api-client-dialog [role="note"], .wr-api-client-dialog [role="alert"]')].map(note => note.textContent),
         buttons: [...document.querySelectorAll('.wr-api-client-dialog button')].map(button => ({ label: button.getAttribute('aria-label'), text: button.textContent?.trim(), disabled: button.matches(':disabled') })),
         focused: document.activeElement?.getAttribute('aria-label'),
+        documentFocused: document.hasFocus(),
+        sql: [...document.querySelectorAll('.wr-restgo-sql-input .view-line')].map(line => line.textContent),
+        graphQLClient: graphQLClient && {
+          search: graphQLClient.querySelector('[aria-label="Search GraphQL endpoints"]')?.value,
+          status: graphQLClient.querySelector('[aria-label="GraphQL endpoint status"]')?.value,
+          endpoints: [...graphQLClient.querySelectorAll('input[type="checkbox"]')].map(
+            ({ value, checked, disabled }) => ({ value, checked, disabled }),
+          ),
+        },
         restGo: {
           mounted: workspace !== null,
           hidden: workspace !== null && workspace.closest('[hidden]') !== null,
@@ -185,6 +195,11 @@ function graphQLSmokeSchema(): object {
               argument('first', scalar('Int')),
               argument('after', scalar('Cursor')),
               argument('filter', input('customersFilter')),
+              argument('orderBy', list(input('customersOrderBy'))),
+            ]),
+            field('customerTiersCollection', object('customerTiersConnection'), [
+              argument('first', scalar('Int')),
+              argument('after', scalar('Cursor')),
             ]),
           ]),
           objectType('Mutation', [
@@ -202,7 +217,24 @@ function graphQLSmokeSchema(): object {
             field('pageInfo', object('PageInfo')),
           ]),
           objectType('customersEdge', [field('node', object('customers'))]),
-          objectType('customers', [field('id', scalar('Int')), field('name', scalar('String'))]),
+          objectType('customers', [
+            field('id', scalar('Int')),
+            field('name', scalar('String')),
+            field('customerTiers', object('customerTiers')),
+            field('customerTiersCollection', object('customerTiersConnection')),
+            ...Array.from({ length: 12 }, (_, index) =>
+              field(`attribute${index + 1}`, scalar('String')),
+            ),
+          ]),
+          objectType('customerTiersConnection', [
+            field('edges', list(object('customerTiersEdge'))),
+            field('pageInfo', object('PageInfo')),
+          ]),
+          objectType('customerTiersEdge', [field('node', object('customerTiers'))]),
+          objectType('customerTiers', [
+            field('id', scalar('Int')),
+            field('name', scalar('String')),
+          ]),
           objectType('PageInfo', [
             field('hasNextPage', scalar('Boolean')),
             field('endCursor', scalar('Cursor')),
@@ -213,6 +245,12 @@ function graphQLSmokeSchema(): object {
             argument('or', list(input('customersFilter'))),
           ]),
           inputType('IntFilter', [argument('eq', scalar('Int')), argument('neq', scalar('Int'))]),
+          inputType('customersOrderBy', [argument('id', ref('ENUM', 'OrderByDirection'))]),
+          {
+            kind: 'ENUM',
+            name: 'OrderByDirection',
+            enumValues: [{ name: 'AscNullsFirst' }, { name: 'DescNullsLast' }],
+          },
         ],
       },
     },
@@ -225,6 +263,8 @@ async function exerciseRestGoGraphQL(
   evidencePath: string,
 ): Promise<void> {
   const workspace = '.wr-restgo-graphql-workspace';
+  const tabs = `${workspace} .wr-restgo-graphql-tabs`;
+  const openTab = (name: string) => clickText(window, name, tabs);
   await click(window, '.wr-restgo-sidebar nav button:nth-child(4)');
   await click(window, `${workspace} [aria-label="New GraphQL endpoint"]`);
   await setControl(window, '[aria-label="GraphQL table"]', 'customers');
@@ -235,6 +275,18 @@ async function exerciseRestGoGraphQL(
   );
   await setControl(window, endpointName, 'Smoke Customers');
   await click(window, `${workspace} [aria-label="Enable Query"]`);
+  await window.webContents.executeJavaScript(`(() => {
+    const overview = document.querySelector('${tabs} [aria-selected="true"]');
+    overview.focus();
+    overview.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+  })()`);
+  await ready(
+    window,
+    `document.activeElement?.textContent.trim() === 'Query' &&
+      document.activeElement?.getAttribute('aria-selected') === 'true' &&
+      document.querySelector('${workspace} [aria-label="GraphQL table"]') === null &&
+      document.querySelector('${workspace} .wr-restgo-graphql-empty-fields')?.textContent === 'No conditions added.'`,
+  );
   await clickText(window, 'Add condition', workspace);
   const operator = `${workspace} .wr-restgo-graphql-filter-row select:has(option[value="neq"])`;
   await ready(
@@ -247,18 +299,62 @@ async function exerciseRestGoGraphQL(
     `${workspace} .wr-restgo-graphql-parameters input:not([type])`,
     'customerId',
   );
-  await click(window, `${workspace} .wr-restgo-graphql-selection label[title="name"] input`);
+  const requiredFilter = `${workspace} .wr-restgo-graphql-filter-row .wr-restgo-graphql-check input`;
+  await click(window, requiredFilter);
+  await click(window, `${workspace} [aria-label="Select name"]`);
+  const treeCollectionToggle = `${workspace} .wr-restgo-graphql-tree-toolbar-filters input[type="checkbox"]`;
+  const treeCollectionRow = `${workspace} [role="treeitem"][aria-label="customerTiersCollection Collection 1:N"]`;
+  await ready(
+    window,
+    `(() => {
+      const toggle = document.querySelector(${JSON.stringify(treeCollectionToggle)});
+      const relationship = document.querySelector('${workspace} [role="treeitem"][aria-label="customerTiers Relationship"]');
+      return toggle?.checked === false && relationship?.getAttribute('aria-expanded') === 'false';
+    })()`,
+  );
+  await click(window, treeCollectionToggle);
+  await ready(window, `document.querySelector(${JSON.stringify(treeCollectionRow)}) !== null`);
+  await click(window, treeCollectionToggle);
+  await ready(window, `document.querySelector(${JSON.stringify(treeCollectionRow)}) === null`);
+  await clickText(window, 'Add sort field', workspace);
+  const sortDirection = `${workspace} .wr-restgo-graphql-sort-row select:has(option[value="DescNullsLast"])`;
+  await setControl(window, sortDirection, 'DescNullsLast');
+  await ready(
+    window,
+    `document.querySelector(${JSON.stringify(sortDirection)})?.selectedOptions[0]?.text === 'Descending · nulls last'`,
+  );
+  await openTab('Field labels');
+  const labelSearch = `${workspace} [aria-label="Search field labels"]`;
+  await setControl(window, labelSearch, 'name');
+  await ready(
+    window,
+    `document.querySelector('[aria-label="Display name for name"]') !== null &&
+      document.querySelector('[aria-label="Display name for id"]') === null`,
+  );
   await setControl(window, '[aria-label="Display name for name"]', 'Customer name');
+  await openTab('Overview');
   await click(window, `${workspace} [aria-label="Enable Insert"]`);
   await ready(
     window,
     `document.querySelector('${workspace} [aria-label="Enable Delete"]')?.disabled === true`,
   );
-  await clickText(window, 'Query', `${workspace} .wr-restgo-graphql-action-settings`);
+  const comboBox = `${workspace} input[aria-label="ComboBox for name"]`;
+  const optionLabel = `${workspace} input[aria-label="ComboBox option 1 label"]`;
+  const optionValue = `${workspace} input[aria-label="ComboBox option 1 value"]`;
+  await openTab('Insert');
+  await ready(
+    window,
+    `[...document.querySelectorAll('${workspace} .wr-restgo-graphql-setting h3')]
+      .map(heading => heading.textContent).join(',') === 'Fields to write,Return fields'`,
+  );
+  await click(window, comboBox);
+  await setControl(window, optionLabel, 'Guest account');
+  await setControl(window, optionValue, 'guest');
+  await openTab('Query');
   await clickText(window, 'Save endpoint', workspace);
   await ready(
     window,
-    `document.querySelector('${workspace} [role="status"]')?.textContent.includes('GraphQL endpoint applied') === true`,
+    `document.querySelector('body > .wr-restgo-notice[role="status"]')?.textContent.includes('GraphQL endpoint applied') === true`,
   );
   await window.webContents.send('webrad:menu-command', 'file.save');
   await ready(window, `document.querySelector('[data-project-save-state="Saved"]') !== null`);
@@ -268,18 +364,30 @@ async function exerciseRestGoGraphQL(
   );
   const query = actions?.find(({ name }) => name === 'Smoke_Customers_query');
   const insert = actions?.find(({ name }) => name === 'Smoke_Customers_insert');
+  const nameChoice = insert?.runtime.editorChoices?.['/name'];
   if (
     actions?.length !== 2 ||
     !actions.every(({ endpointName }) => endpointName === 'Smoke Customers') ||
     !actions.every(({ runtime }) => runtime.fieldLabels?.['/name'] === 'Customer name') ||
     query?.spec.rootField !== 'customersCollection' ||
     !query.spec.conditions.items.some(
-      (item) => 'parameter' in item && item.parameter === 'customerId' && item.operator === 'neq',
+      (item) =>
+        'parameter' in item &&
+        item.parameter === 'customerId' &&
+        item.operator === 'neq' &&
+        !item.required,
     ) ||
     !query.spec.selectionPaths.includes('id') ||
     !query.spec.selectionPaths.includes('name') ||
+    !query.spec.orderBy.some(
+      ({ field, direction }) => field === 'id' && direction === 'DescNullsLast',
+    ) ||
     insert?.spec.rootField !== 'insertIntocustomersCollection' ||
-    !insert.spec.inputs.some((item) => item.parameter === 'name' && item.required)
+    !insert.spec.inputs.some((item) => item.parameter === 'name' && item.required) ||
+    nameChoice?.source !== 'static' ||
+    nameChoice.items.length !== 1 ||
+    nameChoice.items[0]?.label !== 'Guest account' ||
+    nameChoice.items[0]?.value !== 'guest'
   ) {
     throw new Error(
       'The endpoint save did not persist its name and both GraphQL action contracts.',
@@ -291,12 +399,79 @@ async function exerciseRestGoGraphQL(
     window,
     `document.querySelectorAll('${workspace} .wr-restgo-endpoint-list-item').length === 1
     && document.querySelector(${JSON.stringify(endpointName)})?.value === 'Smoke Customers'
-    && document.querySelector('[aria-label="Display name for name"]')?.value === 'Customer name'
-    && document.querySelector('[aria-label="Display name for id"]')?.placeholder === 'id'
     && document.querySelector('${workspace} [aria-label="Enable Query"]')?.checked === true
-    && document.querySelector('${workspace} [aria-label="Enable Insert"]')?.checked === true
-    && document.querySelector(${JSON.stringify(operator)})?.selectedOptions[0]?.text === '<>'`,
+    && document.querySelector('${workspace} [aria-label="Enable Insert"]')?.checked === true`,
   );
+  await openTab('Field labels');
+  await ready(
+    window,
+    `document.querySelector('[aria-label="Display name for name"]')?.value === 'Customer name'
+    && document.querySelector('[aria-label="Display name for id"]')?.placeholder === 'id'`,
+  );
+  await openTab('Query');
+  await ready(
+    window,
+    `document.querySelector(${JSON.stringify(requiredFilter)})?.checked === false
+    && document.querySelector(${JSON.stringify(operator)})?.selectedOptions[0]?.text === '<>'
+    && document.querySelector(${JSON.stringify(sortDirection)})?.value === 'DescNullsLast'`,
+  );
+  await openTab('Insert');
+  await ready(window, `document.querySelector(${JSON.stringify(comboBox)})?.checked === true`);
+  await click(window, `${workspace} button[aria-label="Configure ComboBox for name"]`);
+  await ready(
+    window,
+    `document.querySelector(${JSON.stringify(optionLabel)})?.value === 'Guest account' &&
+    document.querySelector(${JSON.stringify(optionValue)})?.value === 'guest'`,
+  );
+  const optionsSource = `${workspace} .wr-restgo-graphql-choice-source select`;
+  const lookupMappings = `${workspace} .wr-restgo-graphql-choice-mappings`;
+  const lookupQuery = `${lookupMappings} label:nth-of-type(1) select`;
+  const displayField = `${lookupMappings} label:nth-of-type(2) select`;
+  const keyField = `${lookupMappings} label:nth-of-type(3) select`;
+  const queryOption = `graphql:${query.id}`;
+  await setControl(window, optionsSource, 'graphql');
+  await ready(
+    window,
+    `(() => {
+      const options = document.querySelector(${JSON.stringify(lookupQuery)})?.options;
+      return [...(options ?? [])].some(option => option.value === ${JSON.stringify(queryOption)} &&
+        option.textContent.includes('Smoke Customers') && !option.disabled);
+    })()`,
+  );
+  await setControl(window, lookupQuery, queryOption);
+  await setControl(window, displayField, '/name');
+  await setControl(window, keyField, '/id');
+  await clickText(window, 'Save endpoint', workspace);
+  await ready(
+    window,
+    `document.querySelector('body > .wr-restgo-notice[role="status"]')?.textContent.includes('GraphQL endpoint applied') === true`,
+  );
+  await window.webContents.send('webrad:menu-command', 'file.save');
+  await ready(window, `document.querySelector('[data-project-save-state="Saved"]') !== null`);
+  const { project: projectWithLookup } = await loadProjectFiles(projectPath);
+  const savedChoices = projectWithLookup.settings.graphQLOperations?.find(
+    ({ id }) => id === insert.id,
+  )?.runtime.editorChoices?.['/name'];
+  if (
+    savedChoices?.source !== 'graphql' ||
+    savedChoices.operationId !== query.id ||
+    savedChoices.displayField !== '/name' ||
+    savedChoices.keyField !== '/id'
+  ) {
+    throw new Error('The Insert ComboBox did not persist its own endpoint query, label, and key.');
+  }
+  await clickText(window, 'Close', workspace);
+  await click(window, `${workspace} .wr-restgo-endpoint-list-item`);
+  await openTab('Insert');
+  await click(window, `${workspace} button[aria-label="Configure ComboBox for name"]`);
+  await ready(
+    window,
+    `document.querySelector(${JSON.stringify(optionsSource)})?.value === 'graphql' &&
+    document.querySelector(${JSON.stringify(lookupQuery)})?.value === ${JSON.stringify(queryOption)} &&
+    document.querySelector(${JSON.stringify(displayField)})?.value === '/name' &&
+    document.querySelector(${JSON.stringify(keyField)})?.value === '/id'`,
+  );
+  await openTab('Query');
   const nestedGroup = `${workspace} .wr-restgo-graphql-condition-group.is-nested`;
   await clickText(window, 'Add condition group', workspace);
   await clickText(window, 'Add condition', nestedGroup);
@@ -326,43 +501,112 @@ async function exerciseRestGoGraphQL(
         `(() => {
     const content = document.querySelector('${workspace} .wr-restgo-endpoint-content');
     const editor = content?.querySelector('.wr-restgo-graphql-editor');
-    const table = editor?.querySelector('.wr-restgo-graphql-table');
+    const panel = editor?.querySelector('[role="tabpanel"]');
+    const header = editor?.querySelector('.wr-restgo-graphql-editor-header');
+    const footer = editor?.querySelector('.wr-restgo-graphql-editor-footer');
+    const currentTab = header?.querySelector('[role="tab"][aria-selected="true"]');
     const settings = editor?.querySelector('.wr-restgo-graphql-settings');
-    const heading = settings?.querySelector('.wr-restgo-graphql-section-heading h2');
-    const tabs = settings?.querySelector('.wr-restgo-graphql-action-settings');
+    const endpointName = content?.parentElement?.querySelector('.wr-restgo-endpoint-list-item span:first-child > strong');
+    const endpointNameGroup = endpointName?.parentElement;
+    const tree = settings?.querySelector('.wr-restgo-graphql-tree');
+    const treeToolbar = tree?.querySelector('.wr-restgo-graphql-tree-toolbar');
+    const treeView = tree?.querySelector('.wr-restgo-graphql-tree-view');
+    const relationshipToggle = treeView?.querySelector('.wr-restgo-graphql-tree-toggle');
+    const treeSearch = treeToolbar?.querySelector('[placeholder="Search fields..."]');
+    const selectedCount = treeToolbar?.querySelector('.wr-restgo-graphql-tree-count');
+    const selectedField = treeView?.querySelector('[aria-label="Select name"]');
+    const fieldType = selectedField?.closest('.wr-restgo-graphql-tree-row')
+      ?.querySelector('.wr-restgo-graphql-tree-type');
+    const treeRows = [...(treeView?.querySelectorAll('.wr-restgo-graphql-tree-row') ?? [])];
     const rows = [...(settings?.querySelectorAll('.wr-restgo-graphql-setting h3') ?? [])];
     const pageSize = settings?.querySelector('.wr-restgo-graphql-page-size');
+    const returnFields = settings?.querySelector('.wr-restgo-graphql-return-fields');
+    const resultOptions = settings?.querySelector('.wr-restgo-graphql-result-options');
     const rule = settings?.querySelector('.wr-restgo-graphql-filter-row');
     const field = rule?.querySelector('select');
     const parameter = rule?.querySelector('.wr-restgo-graphql-parameters input');
     const nested = settings?.querySelector('.wr-restgo-graphql-condition-group.is-nested');
     const nestedField = nested?.querySelector('.wr-restgo-graphql-filter-row select');
-    if (!content || !editor || !table || !settings || !heading || !tabs || !pageSize || !rule || !field ||
+    if (!content || !editor || !panel || !header || !footer || !currentTab ||
+      !settings || !endpointName || !endpointNameGroup || !tree || !treeToolbar || !treeView ||
+      !treeSearch || !selectedCount || !selectedField || !fieldType || !relationshipToggle ||
+      !pageSize || !returnFields ||
+      !resultOptions || !rule || !field ||
       !parameter || !nested || !nestedField) return false;
     const controls = editor.querySelectorAll('input:not([type="checkbox"]), select, .wr-restgo-graphql-group-actions > button');
     const uniformControlHeight = [...controls].every((control) =>
       Math.abs(control.getBoundingClientRect().height - 30) < 0.5,
     );
-    const title = heading.getBoundingClientRect();
-    const actions = tabs.getBoundingClientRect();
     const filterTop = field.getBoundingClientRect().top;
     const parameterTop = parameter.getBoundingClientRect().top;
     const alignedFilter = ${width} === 1440
       ? Math.abs(filterTop - parameterTop) < 1
       : parameterTop >= field.getBoundingClientRect().bottom;
-    const continuousSurface = [table, settings, rule, nested].every(
+    const continuousSurface = [settings, rule, nested].every(
       (element) => getComputedStyle(element).backgroundColor === 'rgba(0, 0, 0, 0)',
     );
+    const compactTree = treeRows.length > 0 && treeRows.every((row) => {
+      const height = row.getBoundingClientRect().height;
+      return height >= 22 && height <= 36;
+    });
+    const treeControlsVisible = treeSearch.getAttribute('aria-label') === 'Search fields' &&
+      [...treeToolbar.querySelectorAll('button')].some((button) => button.textContent?.includes('Expand All')) &&
+      [...treeToolbar.querySelectorAll('button')].some((button) => button.textContent?.includes('Collapse All')) &&
+      treeToolbar.textContent?.includes('Show collections (1:N)') &&
+      selectedCount.textContent?.includes('field') && selectedCount.textContent?.includes('selected');
+    const treeVisualsPresent = Boolean(
+      treeView.querySelector('.wr-restgo-graphql-tree-kind.is-field') &&
+      treeView.querySelector('.wr-restgo-graphql-tree-kind.is-relationship') &&
+      !treeView.querySelector('.wr-restgo-graphql-tree-root, .wr-restgo-graphql-tree-row.is-root-row') &&
+      treeView.querySelector('[role="treeitem"][aria-label="customerTiers Relationship"][aria-expanded="false"]') &&
+      fieldType.textContent?.trim(),
+    );
+    const activeFieldRow = selectedField.closest('.wr-restgo-graphql-tree-row');
+    const fieldTypeAligned = activeFieldRow?.classList.contains('is-selected') &&
+      Math.abs(activeFieldRow.getBoundingClientRect().right - fieldType.getBoundingClientRect().right) <= 8;
+    const treeToolbarContained = treeToolbar.scrollWidth <= treeToolbar.clientWidth + 1;
+    const endpointNameStyle = getComputedStyle(endpointName);
+    const readableEndpointName = getComputedStyle(endpointNameGroup).flexDirection === 'column' &&
+      endpointNameStyle.whiteSpace === 'nowrap' &&
+      endpointNameStyle.overflowWrap === 'normal' &&
+      endpointNameStyle.textOverflow === 'ellipsis';
     const nestedStyle = getComputedStyle(nested);
     const indentedGroup = nestedStyle.borderInlineStartWidth === '1px' &&
       nestedStyle.borderBlockStartWidth === '0px' &&
       nestedField.getBoundingClientRect().left > field.getBoundingClientRect().left;
-    const aligned = settings.clientWidth < 440 || (actions.left >= title.right && actions.top < title.bottom);
+    const panelBounds = panel.getBoundingClientRect();
+    const footerBounds = footer.getBoundingClientRect();
+    const scrollTop = panel.scrollTop;
+    const needsScroll = panel.scrollHeight > panel.clientHeight + 1;
+    panel.scrollTop = panel.scrollHeight;
+    const panelNavigation = currentTab.textContent.trim() === 'Query' &&
+      panel.getAttribute('aria-labelledby') === currentTab.id &&
+      panelBounds.top >= header.getBoundingClientRect().bottom - 1 &&
+      panelBounds.bottom <= footerBounds.top + 1 &&
+      footerBounds.bottom <= content.getBoundingClientRect().bottom + 1 &&
+      footer.getBoundingClientRect().top === footerBounds.top &&
+      (!needsScroll || panel.scrollTop > 0) &&
+      panel.scrollWidth <= panel.clientWidth + 1;
+    panel.scrollTop = scrollTop;
     const alignedPagination = settings.clientWidth < 360 ||
       pageSize.querySelector('input').getBoundingClientRect().left >= pageSize.querySelector('span').getBoundingClientRect().right;
-    return uniformControlHeight && continuousSurface && indentedGroup && alignedFilter && aligned && alignedPagination &&
+    const returnBounds = returnFields.getBoundingClientRect();
+    const resultBounds = resultOptions.getBoundingClientRect();
+    const resultLayout = settings.clientWidth >= 840
+      ? resultBounds.left >= returnBounds.right && Math.abs(resultBounds.top - returnBounds.top) < 1
+      : resultBounds.top >= returnBounds.bottom;
+    const fullPanelWidth = Math.abs(panel.clientWidth - settings.clientWidth -
+      parseFloat(getComputedStyle(panel).paddingLeft) -
+      parseFloat(getComputedStyle(panel).paddingRight)) <= 2;
+    const treeUsesPanelScroll = treeView.clientHeight > 360 &&
+      treeView.scrollHeight <= treeView.clientHeight + 1 &&
+      relationshipToggle.getBoundingClientRect().width <= 17;
+    return uniformControlHeight && continuousSurface && compactTree && treeControlsVisible &&
+      treeVisualsPresent && fieldTypeAligned && treeToolbarContained && readableEndpointName && indentedGroup &&
+      alignedFilter && panelNavigation && alignedPagination && resultLayout &&
+      fullPanelWidth && treeUsesPanelScroll &&
       nested.querySelector('.wr-restgo-graphql-match select')?.value === 'or' &&
-      rows.map(row => row.textContent).join(',') === 'Conditions,Return fields,Pagination' &&
+      rows.map(row => row.textContent).join(',') === 'Conditions,Return fields,Sort order,Pagination' &&
       content.scrollWidth <= content.clientWidth + 1 && settings.scrollWidth <= settings.clientWidth + 1;
   })()`,
       );
@@ -387,6 +631,24 @@ async function exerciseRestGoGraphQL(
     `document.querySelector('${nestedGroup}') === null &&
     document.querySelector('${workspace} button[type="submit"]')?.matches(':disabled') === true`,
   );
+  await click(window, `${workspace} [aria-label="New GraphQL endpoint"]`);
+  await setControl(window, '[aria-label="GraphQL table"]', 'customerTiers');
+  await ready(
+    window,
+    `document.querySelector(${JSON.stringify(endpointName)})?.value === 'customerTiers'`,
+  );
+  await setControl(window, endpointName, 'Smoke Tiers');
+  await click(window, `${workspace} [aria-label="Enable Query"]`);
+  await openTab('Query');
+  await click(window, `${workspace} [aria-label="Select name"]`);
+  await clickText(window, 'Save endpoint', workspace);
+  await ready(
+    window,
+    `document.querySelectorAll('${workspace} .wr-restgo-endpoint-list-item').length === 2 &&
+      document.querySelector('body > .wr-restgo-notice[role="status"]')?.textContent.includes('GraphQL endpoint applied') === true`,
+  );
+  await window.webContents.send('webrad:menu-command', 'file.save');
+  await ready(window, `document.querySelector('[data-project-save-state="Saved"]') !== null`);
 }
 
 async function exerciseGraphQLBindings(
@@ -399,14 +661,24 @@ async function exerciseGraphQLBindings(
   const query = project.settings.graphQLOperations?.find(
     ({ name }) => name === 'Smoke_Customers_query',
   );
+  const tierQuery = project.settings.graphQLOperations?.find(
+    ({ name }) => name === 'Smoke_Tiers_query',
+  );
   const client = page?.components.find(
     (component) =>
       component.type === 'WebApiClient' &&
       normalizeApiClientConfiguration(component.props.apiClientConfig).connection ===
         'restgo-session',
   );
-  if (page === undefined || query === undefined || client === undefined) {
-    throw new Error('The GraphQL binding smoke requires a saved query and RestGo API Client.');
+  if (
+    page === undefined ||
+    query === undefined ||
+    tierQuery === undefined ||
+    client === undefined
+  ) {
+    throw new Error(
+      'The GraphQL binding smoke requires both saved queries and a RestGo API Client.',
+    );
   }
 
   await click(window, 'button[aria-label="Project Explorer"]');
@@ -457,13 +729,35 @@ async function exerciseGraphQLBindings(
     return componentId;
   };
   const graphQLClientId = await insert('GraphQL Client');
+  await ready(
+    window,
+    `(() => {
+      const types = [...document.querySelectorAll('.wr-nonvisual-item small')].map(item => item.textContent.trim());
+      return types.includes('API Client') && types.includes('GraphQL Client') &&
+        types.every((type, index) => index === 0 || types[index - 1].localeCompare(type) <= 0);
+    })()`,
+  );
+  const dataGridId = await insert('Data Grid');
   const graphQLClientTree = `[role="treeitem"][data-component-id=${JSON.stringify(graphQLClientId)}]`;
+  const dataGridTree = `[role="treeitem"][data-component-id=${JSON.stringify(dataGridId)}]`;
   const graphQLDialog = '.wr-graphql-client-dialog[open]';
-  const graphQLImport = `${graphQLDialog} input[type="radio"][value="demo:customers"]`;
+  const graphQLImport = `${graphQLDialog} input[type="checkbox"][value="demo:customers"]`;
+  const graphQLTierImport = `${graphQLDialog} input[type="checkbox"][value="demo:customerTiers"]`;
   const graphQLSearch = `${graphQLDialog} [aria-label="Search GraphQL endpoints"]`;
   const graphQLStatus = `${graphQLDialog} [aria-label="GraphQL endpoint status"]`;
   const graphQLClear = `${graphQLDialog} .wr-graphql-client-clear`;
   const graphQLSource = '[aria-label="Data Grid GraphQL Client"]';
+  const graphQLSave = `${graphQLDialog} button[type="submit"]`;
+  const configureGraphQLClient = 'button[aria-label="Configure GraphQL Client"]';
+  const closeGraphQLClient = 'button[aria-label="Close GraphQL Client"]';
+  const customerValue = `graphql:${query.id}`;
+  const tierValue = `graphql:${tierQuery.id}`;
+  const hasBothEndpointOptions = (selector: string): string =>
+    `(() => {
+      const options = [...(document.querySelector(${JSON.stringify(selector)})?.options ?? [])];
+      return options.length === 3 && options.some(option => option.value === ${JSON.stringify(customerValue)}) &&
+        options.some(option => option.value === ${JSON.stringify(tierValue)});
+    })()`;
   for (const control of [
     {
       caption: 'Data Grid',
@@ -479,15 +773,15 @@ async function exerciseGraphQLBindings(
       ],
     },
   ] as const) {
-    const componentId = await insert(control.caption);
+    const isDataGrid = control.label === 'Data Grid';
+    const componentId = isDataGrid ? dataGridId : await insert(control.caption);
     const configure = `button[aria-label="Configure ${control.label}"]`;
     const close = `button[aria-label="Close ${control.label} configuration"]`;
-    const isDataGrid = control.label === 'Data Grid';
     const source = isDataGrid ? graphQLSource : '[aria-label="ComboBox data source"]';
     const operation = isDataGrid
       ? '[aria-label="Data Grid GraphQL endpoint"]'
       : '[aria-label="ComboBox operation"]';
-    const value = `graphql:${query.id}`;
+    const value = isDataGrid ? customerValue : tierValue;
     await click(window, configure);
     const treeItem = `[role="treeitem"][data-component-id=${JSON.stringify(componentId)}]`;
     const sourceType = '[aria-label="Data Grid data source"]';
@@ -514,12 +808,12 @@ async function exerciseGraphQLBindings(
       );
       await click(window, close);
       await click(window, graphQLClientTree);
-      await click(window, 'button[aria-label="Configure GraphQL Client"]');
+      await click(window, configureGraphQLClient);
       await setControl(window, graphQLSearch, 'DEMO SMOKE CUSTOMERS INSERT');
       await ready(
         window,
         `document.querySelector(${JSON.stringify(graphQLImport)})?.checked === false &&
-          document.querySelectorAll('${graphQLDialog} input[type="radio"]').length === 1 &&
+          document.querySelectorAll('${graphQLDialog} input[type="checkbox"]').length === 1 &&
           document.querySelector(${JSON.stringify(graphQLImport)})?.closest('label')
             ?.textContent.includes('Query, Insert')`,
       );
@@ -550,9 +844,10 @@ async function exerciseGraphQLBindings(
       if (backdropFilter !== 'none') {
         throw new Error('GraphQL Client dialog backdrop must render without blur.');
       }
-      await click(window, `${graphQLDialog} button[type="submit"]`);
+      await click(window, graphQLSave);
       await ready(window, `document.querySelector(${JSON.stringify(graphQLDialog)}) === null`);
 
+      await click(window, '#wr-view-tab-nonvisual');
       const clientButton = `.wr-nonvisual-item[data-nonvisual-component-id=${JSON.stringify(client.id)}]`;
       await ready(
         window,
@@ -569,19 +864,17 @@ async function exerciseGraphQLBindings(
       );
       await click(window, 'button[aria-label="Close API Client tester"]');
       await ready(window, `document.querySelector('.wr-api-client-dialog') === null`);
+      await click(window, '#wr-view-tab-design');
       await click(window, treeItem);
       await click(window, configure);
       await setControl(window, sourceType, 'graphql-client');
     }
     await setControl(window, source, graphQLClientId);
-    await ready(
-      window,
-      `[...document.querySelector(${JSON.stringify(operation)}).options].map((option) => option.value).join(',') === ${JSON.stringify(`,${value}`)}`,
-    );
     if (isDataGrid) {
       await ready(
         window,
-        `document.querySelector(${JSON.stringify(operation)})?.value === ${JSON.stringify(value)} &&
+        `document.querySelector(${JSON.stringify(operation)})?.options.length === 2 &&
+          document.querySelector(${JSON.stringify(operation)})?.value === ${JSON.stringify(value)} &&
           document.querySelector(${JSON.stringify(operation)})?.selectedOptions[0]?.text === 'Smoke Customers'`,
       );
       await click(window, 'input[aria-label="Enable record editing"]');
@@ -593,6 +886,7 @@ async function exerciseGraphQLBindings(
       );
       await click(window, columnsTab);
     } else {
+      await ready(window, hasBothEndpointOptions(operation));
       await setControl(window, operation, value);
     }
     for (const [label, field] of control.fields) {
@@ -631,7 +925,7 @@ async function exerciseGraphQLBindings(
     }
     await click(window, close);
     await click(window, graphQLClientTree);
-    await click(window, 'button[aria-label="Configure GraphQL Client"]');
+    await click(window, configureGraphQLClient);
     await setControl(window, graphQLStatus, 'active');
     await setControl(window, graphQLSearch, 'customers');
     await ready(
@@ -672,14 +966,99 @@ async function exerciseGraphQLBindings(
         })()`,
       );
       await capture(window, evidencePath);
+      await setControl(window, graphQLSearch, 'tiers');
+      await setControl(window, graphQLStatus, 'inactive');
+      await ready(
+        window,
+        `document.querySelector(${JSON.stringify(graphQLTierImport)})?.checked === false &&
+          document.querySelector(${JSON.stringify(graphQLTierImport)})?.disabled === false`,
+      );
+      await click(window, graphQLTierImport);
+      await ready(window, `document.querySelector(${JSON.stringify(graphQLTierImport)}) === null`);
+      await setControl(window, graphQLSearch, '');
+      await setControl(window, graphQLStatus, 'active');
+      await ready(
+        window,
+        `document.querySelector(${JSON.stringify(graphQLImport)})?.checked === true &&
+          document.querySelector(${JSON.stringify(graphQLImport)})?.disabled === true &&
+          document.querySelector(${JSON.stringify(graphQLTierImport)})?.checked === true`,
+      );
+      await click(window, graphQLSave);
+      await ready(window, `document.querySelector(${JSON.stringify(graphQLDialog)}) === null`);
+      await window.webContents.send('webrad:menu-command', 'file.save');
+      await ready(window, `document.querySelector('[data-project-save-state="Saved"]') !== null`);
+      const { project: savedProject } = await loadProjectFiles(projectPath);
+      const savedClient = savedProject.pages
+        .find(({ id }) => id === page.id)
+        ?.components.find(({ id }) => id === graphQLClientId);
+      const settings = savedClient?.props.graphQLOperationIds;
+      const attached =
+        typeof settings === 'object' && settings !== null
+          ? Reflect.get(settings, 'endpoints')
+          : null;
+      if (
+        !Array.isArray(attached) ||
+        attached.length !== 2 ||
+        !attached.includes('demo:customers') ||
+        !attached.includes('demo:customerTiers')
+      ) {
+        throw new Error(`GraphQL Client did not save both endpoints: ${JSON.stringify(settings)}`);
+      }
+      await click(window, treeItem);
+      await click(window, configure);
+      await ready(
+        window,
+        `${hasBothEndpointOptions(operation)} &&
+          document.querySelector(${JSON.stringify(operation)})?.value === ${JSON.stringify(customerValue)} &&
+          document.querySelector('.wr-data-grid-graphql-actions [aria-label="Insert"]')?.checked === true`,
+      );
+      await setControl(window, operation, tierValue);
+      await click(window, 'input[aria-label="Enable record editing"]');
+      await ready(
+        window,
+        `document.querySelector('.wr-data-grid-graphql-actions [aria-label="Insert"]')?.disabled === true`,
+      );
+      await click(window, close);
+    } else {
+      await setControl(window, graphQLSearch, '');
+      await ready(
+        window,
+        `document.querySelector(${JSON.stringify(graphQLImport)})?.checked === true &&
+          document.querySelector(${JSON.stringify(graphQLImport)})?.disabled === true &&
+          document.querySelector(${JSON.stringify(graphQLTierImport)})?.checked === true &&
+          document.querySelector(${JSON.stringify(graphQLTierImport)})?.disabled === true`,
+      );
+      await click(window, closeGraphQLClient);
+      await click(window, treeItem);
+      await window.webContents.send('webrad:menu-command', 'edit.delete');
+      await ready(window, `document.querySelector(${JSON.stringify(treeItem)}) === null`);
     }
-    await click(window, 'button[aria-label="Close GraphQL Client"]');
-    await click(window, treeItem);
-    await window.webContents.send('webrad:menu-command', 'edit.delete');
-    await ready(window, `document.querySelector(${JSON.stringify(treeItem)}) === null`);
   }
   await click(window, graphQLClientTree);
-  await click(window, 'button[aria-label="Configure GraphQL Client"]');
+  await click(window, configureGraphQLClient);
+  await ready(
+    window,
+    `document.querySelector(${JSON.stringify(graphQLImport)})?.checked === true &&
+      document.querySelector(${JSON.stringify(graphQLImport)})?.disabled === true &&
+      document.querySelector(${JSON.stringify(graphQLTierImport)})?.checked === true &&
+      document.querySelector(${JSON.stringify(graphQLTierImport)})?.disabled === false`,
+  );
+  await click(window, graphQLTierImport);
+  await click(window, graphQLSave);
+  await ready(window, `document.querySelector(${JSON.stringify(graphQLDialog)}) === null`);
+  await click(window, configureGraphQLClient);
+  await ready(
+    window,
+    `document.querySelector(${JSON.stringify(graphQLImport)})?.checked === true &&
+      document.querySelector(${JSON.stringify(graphQLImport)})?.disabled === true &&
+      document.querySelector(${JSON.stringify(graphQLTierImport)})?.checked === false`,
+  );
+  await click(window, closeGraphQLClient);
+  await click(window, dataGridTree);
+  await window.webContents.send('webrad:menu-command', 'edit.delete');
+  await ready(window, `document.querySelector(${JSON.stringify(dataGridTree)}) === null`);
+  await click(window, graphQLClientTree);
+  await click(window, configureGraphQLClient);
   await ready(
     window,
     `(() => {
@@ -693,7 +1072,7 @@ async function exerciseGraphQLBindings(
     window,
     `document.querySelector(${JSON.stringify(graphQLImport)})?.checked === false`,
   );
-  await click(window, `${graphQLDialog} button[type="submit"]`);
+  await click(window, graphQLSave);
   await ready(window, `document.querySelector(${JSON.stringify(graphQLDialog)}) === null`);
   await window.webContents.send('webrad:menu-command', 'edit.delete');
   await ready(window, `document.querySelector(${JSON.stringify(graphQLClientTree)}) === null`);
@@ -888,8 +1267,18 @@ async function capturePublishedApiLayout(
         window,
         `(() => {
           const body = document.querySelector('.wr-restgo-workspace-body');
+          const header = body?.querySelector('.wr-restgo-published:not([hidden]) .wr-restgo-panel-header');
+          const scroll = body?.querySelector('.wr-restgo-published:not([hidden]) .wr-restgo-panel-scroll');
           const list = document.querySelector('.wr-restgo-published:not([hidden]) .wr-restgo-api-cards');
-          if (!(body instanceof HTMLElement) || !(list instanceof HTMLElement)) return false;
+          if (!(body instanceof HTMLElement) || !(list instanceof HTMLElement) ||
+            !(header instanceof HTMLElement) || !(scroll instanceof HTMLElement) ||
+            !header.querySelector('[aria-label="Search published APIs"]') ||
+            !header.querySelector('[aria-label="Filter published APIs by database"]')) return false;
+          const headerBounds = header.getBoundingClientRect();
+          const scrollBounds = scroll.getBoundingClientRect();
+          if (scrollBounds.top < headerBounds.bottom - 1 ||
+            scrollBounds.bottom > body.getBoundingClientRect().bottom + 1 ||
+            scroll.scrollWidth > scroll.clientWidth + 1) return false;
           const cards = [...list.querySelectorAll('.wr-restgo-api-card')];
           if (cards.length !== 3 || document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') !== 'false') return false;
           const names = ['anotacoes', 'clientes', 'pedidos'];
@@ -899,7 +1288,7 @@ async function capturePublishedApiLayout(
             const rect = card.getBoundingClientRect();
             const previous = cards[index - 1]?.getBoundingClientRect();
             const title = card.querySelector('.wr-restgo-api-title h2');
-            const methods = card.querySelectorAll('.wr-restgo-api-method');
+            const methods = card.querySelector('.wr-restgo-api-methods');
             const buttons = [...card.querySelectorAll('.wr-restgo-api-actions button')];
             if (buttons.length !== 2 || !(buttons[0] instanceof HTMLButtonElement)) return false;
             const action = card.querySelector('.wr-restgo-publish-action');
@@ -916,7 +1305,9 @@ async function capturePublishedApiLayout(
             const editStyle = getComputedStyle(buttons[0]);
             if (actionStyle.color === editStyle.color || actionStyle.backgroundColor === editStyle.backgroundColor
               || action.getBoundingClientRect().height < 30) return false;
-            return title?.textContent === names[index] && methods.length > 0
+            return title?.textContent === names[index] && methods?.querySelector('.wr-restgo-api-method')
+              && getComputedStyle(methods).borderTopWidth === '0px'
+              && getComputedStyle(card).borderBottomWidth === '1px'
               && buttons.length === 2 && buttons.every(button => !button.matches(':disabled'))
               && card.querySelector('.wr-restgo-api-url')?.getAttribute('title')
               && Math.abs(rect.left - listBounds.left) <= 1 && Math.abs(rect.width - listBounds.width) <= 1
@@ -1023,25 +1414,37 @@ async function exerciseRestGoEndpointEditor(
   window: BrowserWindow,
   screenshotRoot: string,
 ): Promise<void> {
-  const openSql = async (method: string): Promise<void> => {
+  const sqlInput = '.wr-restgo-sql-input textarea.inputarea';
+  const sqlSource = `document.querySelector('.wr-restgo-sql-input .view-line')?.textContent
+    .replaceAll(String.fromCharCode(160), ' ').trimEnd()`;
+  const editSql = async (script: string): Promise<void> => {
+    window.webContents.focus();
     await ready(
       window,
       `(() => {
-      const button = document.querySelector('[aria-label="Edit SQL for ${method}"]');
-      if (!(button instanceof HTMLButtonElement) || button.matches(':disabled')) return false;
-      button.focus();
-      button.click();
-      return true;
-    })()`,
+          const input = document.querySelector(${JSON.stringify(sqlInput)});
+          if (!(input instanceof HTMLTextAreaElement) || input.readOnly || input.matches(':disabled')) return false;
+          input.focus();
+          return document.hasFocus() && input === document.activeElement;
+        })()`,
     );
-    await ready(
-      window,
-      `document.querySelector('.wr-restgo-sql-dialog textarea')?.getAttribute('aria-label') === 'SQL for ${method}'`,
-    );
+    const modifiers: NonNullable<Electron.KeyboardInputEvent['modifiers']> = [
+      process.platform === 'darwin' ? 'meta' : 'control',
+    ];
+    window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'A', modifiers });
+    window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'A', modifiers });
+    await ready(window, "document.querySelector('.wr-restgo-sql-input .selected-text') !== null");
+    await window.webContents.insertText(script);
+    await ready(window, `${sqlSource} === ${JSON.stringify(script)}`);
   };
   await ready(
     window,
-    `document.querySelector('.wr-restgo-sql-summary') !== null && document.querySelector('.wr-restgo-publication-list') !== null`,
+    `document.querySelector('.wr-restgo-method-tabs [aria-selected="true"]')?.textContent.trim() === 'Overview'`,
+  );
+  await clickText(window, 'Publication', '.wr-restgo-method-tabs');
+  await ready(
+    window,
+    `document.querySelector('.wr-restgo-publication-list')?.getClientRects().length > 0`,
   );
   await clickText(window, 'Edit access', '.wr-restgo-publication-editor');
   await ready(
@@ -1071,17 +1474,29 @@ async function exerciseRestGoEndpointEditor(
       [900, 800, '-narrow'],
     ] as const) {
       await resizeSmokeViewport(window, { width, height });
+      await clickText(window, 'Overview', '.wr-restgo-method-tabs');
       await ready(
         window,
         `(() => {
         const editor = document.querySelector('.wr-restgo-endpoint-editor');
-        if (!(editor instanceof HTMLElement) || editor.querySelector('textarea')) return false;
+        if (!(editor instanceof HTMLElement) ||
+          editor.querySelector('.wr-restgo-method-panel:not([hidden]) textarea')) return false;
         const sections = [...editor.querySelectorAll('.wr-restgo-editor-section')];
         const tabs = editor.querySelector('.wr-restgo-method-tabs');
+        const overview = tabs?.querySelector('[aria-selected="true"]');
+        const panel = editor.querySelector('[role="tabpanel"]');
+        const scroll = editor.querySelector('.wr-restgo-endpoint-form .wr-restgo-panel-scroll');
+        const footer = editor.querySelector('.wr-restgo-panel-footer');
+        if (!overview || !panel || !scroll || !footer) return false;
+        const panelBounds = panel.getBoundingClientRect();
+        const footerBounds = footer.getBoundingClientRect();
         return sections.length === 3 && tabs instanceof HTMLElement
-          && tabs.querySelector('[aria-selected="true"]')?.textContent.trim() === 'GET'
-          && editor.querySelector('.wr-restgo-method-heading')?.textContent.includes('Deactivate GET') === true
+          && overview.textContent.trim() === 'Overview'
+          && panel.getAttribute('aria-labelledby') === overview.id
+          && scroll.getBoundingClientRect().bottom <= footerBounds.top + 1
+          && Math.abs(footerBounds.bottom - panelBounds.bottom) <= 1
           && editor.scrollWidth <= editor.clientWidth + 1
+          && scroll.scrollWidth <= scroll.clientWidth + 1
           && sections.every(section => section.scrollWidth <= section.clientWidth + 1)
           && document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false'
           && document.querySelector('.wr-restgo-progress') === null;
@@ -1098,52 +1513,125 @@ async function exerciseRestGoEndpointEditor(
       );
       await fs.mkdir(path.dirname(screenshotRoot), { recursive: true });
       await fs.writeFile(`${screenshotRoot}-endpoint-overview${suffix}.png`, overview.toPNG());
-      await openSql('GET');
-      await setControl(window, '.wr-restgo-sql-dialog textarea', 'SELECT :cancelled_sql');
+      window.webContents.focus();
       await ready(
         window,
         `(() => {
-    const dialog = document.querySelector('.wr-restgo-sql-dialog');
-    const input = dialog?.querySelector('textarea');
-    const footer = dialog?.querySelector('.wr-restgo-sql-footer');
-    if (!(dialog instanceof HTMLElement) || !(input instanceof HTMLTextAreaElement) || !(footer instanceof HTMLElement))
-        return false;
-    const rect = dialog.getBoundingClientRect();
-    const inputRect = input.getBoundingClientRect();
-    const footerRect = footer.getBoundingClientRect();
-    const controls = [...dialog.querySelectorAll('button:not(:disabled), textarea')];
-    const first = controls[0];
-    const last = controls.at(-1);
-    if (!(first instanceof HTMLElement) || !(last instanceof HTMLElement))
-        return false;
-    first.focus();
-    first.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }));
-    if (document.activeElement !== last)
-        return false;
-    last.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
-    if (document.activeElement !== first)
-        return false;
-    input.focus();
-    return dialog.getAttribute('aria-modal') === 'true' && document.activeElement === input
-        && rect.left >= 0 && rect.top >= 0 && rect.right <= innerWidth + 1 && rect.bottom <= innerHeight + 1
-        && inputRect.height >= 100 && inputRect.width > 0 && inputRect.bottom <= footerRect.top + 1
-        && footerRect.bottom <= rect.bottom + 1 && dialog.scrollWidth <= dialog.clientWidth + 1 && rect.width >= Math.min(1440, innerWidth - 48) - 2;
-})();
-`,
+          const overview = document.querySelector('.wr-restgo-method-tabs [aria-selected="true"]');
+          if (!(overview instanceof HTMLButtonElement) || overview.textContent.trim() !== 'Overview') return false;
+          overview.focus({ preventScroll: true });
+          return document.hasFocus() && document.activeElement === overview;
+        })()`,
       );
-      const popup = await capturePresentedSmokePage(
+      window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Right' });
+      window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Right' });
+      await ready(
+        window,
+        `(() => {
+          const tab = document.querySelector('.wr-restgo-method-tabs [aria-selected="true"]');
+          const focused = document.activeElement;
+          const passed = tab?.textContent.trim() === 'GET' && focused === tab;
+          return passed || { selected: tab?.textContent.trim(), focused: focused?.id };
+        })()`,
+      );
+      await ready(
+        window,
+        `(() => {
+          const content = document.querySelector('.wr-restgo-endpoint-editor')?.closest('.wr-restgo-endpoint-content');
+          const handler = content?.querySelector('.wr-restgo-method-heading');
+          const execution = content?.querySelector('.wr-restgo-method-fields > label');
+          const sql = content?.querySelector('.wr-restgo-sql-editor');
+          const scroll = sql?.closest('.wr-restgo-panel-scroll');
+          const editor = sql?.querySelector('.monaco-editor');
+          const input = editor?.querySelector('textarea.inputarea');
+          if (!execution || !sql || !scroll || !editor || !(input instanceof HTMLTextAreaElement) ||
+            input.matches(':disabled') || input.readOnly ||
+            !handler?.textContent.includes('Deactivate GET')) {
+            return { execution: !!execution, sql: !!sql, scroll: !!scroll,
+              input: !!input, disabled: input?.matches(':disabled'), readOnly: input?.readOnly,
+              handler: handler?.textContent.trim() };
+          }
+          const executionRect = execution.getBoundingClientRect();
+          const sqlRect = sql.getBoundingClientRect();
+          const scrollBounds = scroll.getBoundingClientRect();
+          const style = getComputedStyle(scroll);
+          const availableWidth = scroll.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+          const bottom = scrollBounds.top + scroll.clientTop + scroll.clientHeight - parseFloat(style.paddingBottom);
+          const editorHeight = editor.getBoundingClientRect().height;
+          const layout = sqlRect.top >= executionRect.bottom &&
+            Math.abs(sqlRect.width - availableWidth) <= 2 &&
+            Math.abs(sqlRect.bottom - bottom) <= 2 &&
+            editorHeight > 100;
+          const language = editor.closest('[data-mode-id]')?.getAttribute('data-mode-id');
+          const tokens = [...editor.querySelectorAll('.view-line span[class^="mtk"]')];
+          const keyword = tokens.find(token => token.textContent.trim() === 'SELECT');
+          const keywordColor = document.documentElement.dataset.theme === 'light'
+            ? 'rgb(175, 0, 219)' : 'rgb(197, 134, 192)';
+          const color = keyword && getComputedStyle(keyword).color;
+          return (sqlRect.width > 0 && layout && language === 'pgsql' && color === keywordColor) ||
+            { executionBottom: executionRect.bottom, sqlTop: sqlRect.top,
+              sqlBottom: sqlRect.bottom, bottom, sqlWidth: sqlRect.width, availableWidth,
+              editorHeight, layout, language, color, keywordColor, tokens: tokens.map(token => ({
+                text: token.textContent, className: token.className, color: getComputedStyle(token).color,
+              })) };
+        })()`,
+      );
+      await editSql("SELECT COUNT(*) FROM customers WHERE id = :discarded_sql AND name = 'sample'");
+      await ready(
+        window,
+        `(() => {
+          const input = document.querySelector(${JSON.stringify(sqlInput)});
+          const editor = input?.closest('.wr-restgo-sql-editor');
+          if (!editor || document.activeElement !== input) return false;
+          const tokens = [...editor.querySelectorAll('.view-line span[class^="mtk"]')];
+          const count = tokens.find(token => token.textContent.includes('COUNT'));
+          const literal = tokens.find(token => token.textContent.includes("'sample'"));
+          const table = tokens.find(token => token.textContent.trim() === 'customers');
+          const operator = tokens.find(token => token.textContent.trim() === 'AND');
+          const light = document.documentElement.dataset.theme === 'light';
+          const functionColor = light ? 'rgb(120, 86, 0)' : 'rgb(230, 205, 140)';
+          const identifierColor = light ? 'rgb(40, 99, 69)' : 'rgb(166, 213, 181)';
+          const operatorColor = light ? 'rgb(175, 0, 219)' : 'rgb(197, 134, 192)';
+          const stringColor = light ? 'rgb(163, 21, 21)' : 'rgb(206, 145, 120)';
+          const editorOutline = getComputedStyle(editor).outlineWidth;
+          const inputStyle = getComputedStyle(input);
+          const canSave = document.querySelector('.wr-restgo-endpoint-form button[type="submit"]')?.matches(':enabled');
+          const passed = editorOutline === '1px'
+            && !!count && getComputedStyle(count).color === functionColor
+            && getComputedStyle(count).fontWeight === '300'
+            && !!literal && getComputedStyle(literal).color === stringColor
+            && !!table && getComputedStyle(table).color === identifierColor
+            && !!operator && getComputedStyle(operator).color === operatorColor
+            && inputStyle.outlineStyle === 'none'
+            && inputStyle.boxShadow === 'none'
+            && canSave
+            && document.querySelector('.wr-restgo-sql-dialog') === null;
+          return passed || { editorOutline, canSave, inputOutline: inputStyle.outlineStyle,
+            inputShadow: inputStyle.boxShadow, tokens: tokens.map(token => ({
+              text: token.textContent, color: getComputedStyle(token).color, weight: getComputedStyle(token).fontWeight,
+            })) };
+        })()`,
+      );
+      const editor = await capturePresentedSmokePage(
         window,
         Date.now() + 10_000,
         'RestGO SQL editor',
       );
-      await fs.writeFile(`${screenshotRoot}-sql-editor${suffix}.png`, popup.toPNG());
-      await clickText(window, 'Cancel', '.wr-restgo-sql-dialog');
+      await fs.writeFile(`${screenshotRoot}-sql-editor${suffix}.png`, editor.toPNG());
+      await clickText(window, 'Discard changes', '.wr-restgo-endpoint-form');
       await ready(
         window,
-        `document.querySelector('.wr-restgo-sql-dialog') === null
-        && document.querySelector('.wr-restgo-sql-preview')?.textContent.includes('cancelled_sql') === false
-        && document.querySelector('.wr-restgo-endpoint-form button[type="submit"]')?.matches(':disabled') === true
-        && document.activeElement?.getAttribute('aria-label') === 'Edit SQL for GET'`,
+        `(() => {
+          const restored = ${sqlSource};
+          const tokens = [...document.querySelectorAll('.wr-restgo-sql-input .view-line span[class^="mtk"]')];
+          const keyword = tokens.find(token => token.textContent.trim() === 'SELECT');
+          const color = keyword && getComputedStyle(keyword).color;
+          const keywordColor = document.documentElement.dataset.theme === 'light'
+            ? 'rgb(175, 0, 219)' : 'rgb(197, 134, 192)';
+          const saveDisabled = document.querySelector('.wr-restgo-endpoint-form button[type="submit"]')?.matches(':disabled');
+          return (restored === 'SELECT :rgouserid, :active' && color === keywordColor && saveDisabled === true) ||
+            { restored, color, keywordColor, saveDisabled, tokens: tokens.map(token => token.textContent) };
+        })()`,
       );
     }
   } finally {
@@ -1153,28 +1641,20 @@ async function exerciseRestGoEndpointEditor(
       window.setMinimumSize(minimumWidth, minimumHeight);
     }
   }
-  await openSql('GET');
-  await window.webContents.executeJavaScript(
-    `document.querySelector('.wr-restgo-sql-dialog textarea').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))`,
-    true,
-  );
-  await ready(
-    window,
-    `document.querySelector('.wr-restgo-sql-dialog') === null && document.activeElement?.getAttribute('aria-label') === 'Edit SQL for GET'`,
-  );
+  const getScript = 'SELECT :rgouserid, :pesquisa';
+  const putScript = 'SELECT :rgouserid, :caption, :priority';
+  await editSql(getScript);
+  await clickText(window, 'PUT', '.wr-restgo-method-tabs');
+  await editSql(putScript);
   for (const [method, script] of [
-    ['GET', 'SELECT :rgouserid, :pesquisa'],
-    ['PUT', 'SELECT :rgouserid, :caption, :priority'],
+    ['GET', getScript],
+    ['PUT', putScript],
   ] as const) {
-    if (method === 'PUT') await clickText(window, 'PUT', '.wr-restgo-method-tabs');
-    await openSql(method);
-    await setControl(window, '.wr-restgo-sql-dialog textarea', script);
-    await clickText(window, 'Apply SQL', '.wr-restgo-sql-dialog');
+    await clickText(window, method, '.wr-restgo-method-tabs');
     await ready(
       window,
-      `document.querySelector('.wr-restgo-sql-dialog') === null
-      && document.querySelector('.wr-restgo-sql-preview')?.textContent === ${JSON.stringify(script)}
-      && document.querySelector('.wr-restgo-endpoint-form button[type="submit"]')?.matches(':disabled') === false`,
+      `${sqlSource} === ${JSON.stringify(script)}
+        && document.querySelector('.wr-restgo-endpoint-form button[type="submit"]')?.matches(':enabled') === true`,
     );
   }
 }
@@ -1512,9 +1992,9 @@ export async function runApiClientDesignerSmoke(
       `(() => {
       const item = document.querySelector('.wr-nonvisual-item[aria-label$=", API Client"]');
       if (!(item instanceof HTMLElement)) return false;
-      const trayIcon = item.querySelector('.wr-nonvisual-item-icon svg');
+      const componentIcon = item.querySelector('.wr-nonvisual-item-icon svg');
       const paletteIcon = Array.from(document.querySelectorAll('.wr-palette-item')).find((button) => button.textContent.trim() === 'API Client')?.querySelector('svg');
-      if (!trayIcon || !paletteIcon || trayIcon.getAttribute('data-lucide-icon') !== paletteIcon.getAttribute('data-lucide-icon')) throw new Error('Nonvisual tray icon does not match the palette');
+      if (!componentIcon || !paletteIcon || componentIcon.getAttribute('data-lucide-icon') !== paletteIcon.getAttribute('data-lucide-icon')) throw new Error('Nonvisual component icon does not match the palette');
       item.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
       return true;
     })()`,
@@ -1629,6 +2109,7 @@ export async function runApiClientDesignerSmoke(
     await clickText(window, 'Save API Client');
     await ready(window, `document.querySelector('.wr-api-client-dialog') === null`);
     const openClient = async (): Promise<void> => {
+      await click(window, '#wr-view-tab-nonvisual');
       await ready(
         window,
         `(() => {
@@ -1701,6 +2182,7 @@ export async function runApiClientDesignerSmoke(
     await ready(window, `document.querySelector('.wr-api-client-dialog') === null`);
     await click(window, 'button[aria-label="RestGo integration"]');
     await click(window, '.wr-restgo-sidebar button:first-child');
+    await clickText(window, 'Application', '.wr-restgo-connection .wr-restgo-panel-tabs');
     const enableSelector =
       '.wr-restgo-runtime-settings .wr-restgo-settings-group input[type="checkbox"]';
     await ready(
@@ -1741,6 +2223,7 @@ export async function runApiClientDesignerSmoke(
     log(
       'renderer RestGO development connection passed: enabled SDK, expected instance URL and settled configuration',
     );
+    await clickText(window, 'Development login', '.wr-restgo-connection .wr-restgo-panel-tabs');
     await click(window, '.wr-restgo-development-form > summary');
     await ready(
       window,
@@ -1771,15 +2254,7 @@ export async function runApiClientDesignerSmoke(
     await capture(window, `${screenshotRoot}-development-signed-in.png`);
     developmentExpired = true;
     await click(window, 'button[aria-label="Project Explorer"]');
-    await ready(
-      window,
-      `(() => {
-      const item = document.querySelector('.wr-nonvisual-item[aria-label$=", API Client"]');
-      if (!(item instanceof HTMLElement)) return false;
-      item.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-      return true;
-    })()`,
-    );
+    await openClient();
     await setControl(window, '[aria-label="Connection"]', 'restgo-session');
     await ready(
       window,
@@ -1856,6 +2331,7 @@ export async function runApiClientDesignerSmoke(
     }
     await click(window, 'button[aria-label="RestGo integration"]');
     await click(window, '.wr-restgo-sidebar button:first-child');
+    await clickText(window, 'Administration', '.wr-restgo-connection .wr-restgo-panel-tabs');
     await ready(
       window,
       `(() => { const checkbox = document.querySelector('.wr-restgo-admin-settings input[type="checkbox"]'); const note = checkbox?.parentElement?.nextElementSibling?.textContent?.trim(); const expected = checkbox?.disabled ? 'Session only; secure storage is unavailable.' : checkbox?.checked ? 'Will be saved with operating system encryption after connecting.' : 'Session only. Select this option to save securely.'; return document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false' && checkbox instanceof HTMLInputElement && note === expected; })()`,
@@ -1876,6 +2352,7 @@ export async function runApiClientDesignerSmoke(
       window,
       `document.querySelector('.wr-restgo-development-login [role="status"]')?.textContent.includes(${JSON.stringify(developmentUser.email)}) === true`,
     );
+    await clickText(window, 'Development login', '.wr-restgo-connection .wr-restgo-panel-tabs');
     await clickText(window, 'Sign out', '.wr-restgo-development-login');
     await ready(
       window,
@@ -1886,6 +2363,7 @@ export async function runApiClientDesignerSmoke(
     log(
       'renderer RestGO development login passed: user login, saved session restoration, JWT renewal, automatic API Client authentication, manual override, project isolation and logout',
     );
+    await clickText(window, 'Administration', '.wr-restgo-connection .wr-restgo-panel-tabs');
     await setControl(
       window,
       '.wr-restgo-admin-settings input[type="password"]',
@@ -1900,14 +2378,14 @@ export async function runApiClientDesignerSmoke(
       window,
       `(() => {
         const header = document.querySelector('.wr-restgo-workspace-header');
-        const toast = header?.querySelector('.wr-restgo-notice.is-floating[role="status"]');
+        const toast = document.querySelector('body > .wr-restgo-notice[role="status"]');
         const body = document.querySelector('.wr-restgo-workspace-body');
         if (!header || !toast || !body || !toast.textContent.includes('Administrative access verified.')) return false;
         const notice = toast.getBoundingClientRect();
         const top = header.getBoundingClientRect();
         const content = body.getBoundingClientRect();
-        return getComputedStyle(toast).position === 'absolute' && Math.abs(content.top - top.bottom) <= 1 &&
-          notice.top >= content.top && notice.width < top.width && notice.right <= top.right && notice.left >= top.left;
+        return getComputedStyle(toast).position === 'fixed' && Math.abs(content.top - top.bottom) <= 1 &&
+          notice.top >= content.top && notice.width < top.width && Math.abs(innerWidth - notice.right - 16) <= 1;
       })()`,
     );
     await window.webContents.executeJavaScript(
@@ -1917,7 +2395,7 @@ export async function runApiClientDesignerSmoke(
     await captureAdministrativeLayout(window, screenshotRoot, baseUrl);
     await ready(
       window,
-      `document.querySelector('.wr-restgo-notice.is-floating') === null
+      `document.querySelector('.wr-restgo-notice') === null
       && document.querySelector('.wr-restgo-status')?.textContent.includes('Admin connected') === true`,
     );
     log(
@@ -1937,7 +2415,7 @@ export async function runApiClientDesignerSmoke(
     await clickText(window, 'Unpublish', '.wr-restgo-api-card:nth-child(2)');
     await ready(
       window,
-      `document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-badge')?.textContent === 'Unpublished' && document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-publish-action')?.textContent.trim() === 'Publish' && document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false' && document.querySelector('.wr-restgo-workspace .wr-restgo-notice') === null && document.querySelector('.wr-restgo-workspace [role=alert]') === null`,
+      `document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-badge')?.textContent === 'Unpublished' && document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-publish-action')?.textContent.trim() === 'Publish' && document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false' && document.querySelector('.wr-restgo-notice') === null && document.querySelector('.wr-restgo-workspace [role=alert]') === null`,
     );
     if (publishedLayoutCustomerActive)
       throw new Error('RestGO fixture publication was not unpublished.');
@@ -1945,7 +2423,7 @@ export async function runApiClientDesignerSmoke(
     await clickText(window, 'Publish', '.wr-restgo-api-card:nth-child(2)');
     await ready(
       window,
-      `document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-badge')?.textContent === 'Ready' && document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-publish-action')?.textContent.trim() === 'Unpublish' && document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false' && document.querySelector('.wr-restgo-workspace .wr-restgo-notice') === null && document.querySelector('.wr-restgo-workspace [role=alert]') === null`,
+      `document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-badge')?.textContent === 'Ready' && document.querySelector('.wr-restgo-api-card:nth-child(2) .wr-restgo-publish-action')?.textContent.trim() === 'Unpublish' && document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false' && document.querySelector('.wr-restgo-notice') === null && document.querySelector('.wr-restgo-workspace [role=alert]') === null`,
     );
     if (!publishedLayoutCustomerActive)
       throw new Error('RestGO fixture publication was not republished.');
@@ -1956,13 +2434,10 @@ export async function runApiClientDesignerSmoke(
       `document.querySelectorAll('.wr-restgo-published:not([hidden]) .wr-restgo-api-card').length === 1 && document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false'`,
     );
     log(
-      'renderer RestGO published APIs layout passed: single-column layout, publication action states, search focus and filtering at desktop and narrow widths',
+      'renderer RestGO published APIs layout passed: filters above the scrolling full-width list, publication action states, search focus and filtering at desktop and narrow widths',
     );
     await click(window, 'button[aria-label="Project Explorer"]');
-    await ready(
-      window,
-      `(() => { const item = document.querySelector('.wr-nonvisual-item[aria-label$=", API Client"]'); if (!(item instanceof HTMLElement)) return false; item.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true; })()`,
-    );
+    await openClient();
     await clickText(window, 'Remove operation');
     await clickText(window, 'Import from RestGo');
     await ready(
@@ -2014,6 +2489,7 @@ export async function runApiClientDesignerSmoke(
       true,
     );
     if (configuredDefaultDatabase !== 'demo') {
+      await clickText(window, 'Application', '.wr-restgo-connection .wr-restgo-panel-tabs');
       await setControl(window, '[aria-label="Default database slug"]', 'demo');
       await click(window, '.wr-restgo-runtime-settings button[type="submit"]');
       await ready(
@@ -2042,26 +2518,52 @@ export async function runApiClientDesignerSmoke(
     const endpointWritesBeforeSql = calls.filter(
       (call) => call.method === 'PUT' && call.path.startsWith('/backend/endpoints/'),
     ).length;
-    await exerciseRestGoEndpointEditor(window, screenshotRoot);
+    const debuggerSession = window.webContents.debugger;
+    debuggerSession.attach('1.3');
+    try {
+      await debuggerSession.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true });
+      await exerciseRestGoEndpointEditor(window, screenshotRoot);
+    } finally {
+      if (debuggerSession.isAttached()) {
+        try {
+          await debuggerSession.sendCommand('Emulation.setFocusEmulationEnabled', {
+            enabled: false,
+          });
+        } finally {
+          debuggerSession.detach();
+        }
+      }
+    }
     if (
       calls.filter((call) => call.method === 'PUT' && call.path.startsWith('/backend/endpoints/'))
         .length !== endpointWritesBeforeSql
     ) {
-      throw new Error('Applying or cancelling SQL wrote to RestGO before Save endpoint.');
+      throw new Error('Editing or discarding SQL wrote to RestGO before Save endpoint.');
     }
-    log(
-      'renderer RestGO endpoint editor passed: grouped overview, publication access, SQL popup, cancel, Escape, focus, draft-only apply and desktop/narrow screenshots',
-    );
     await clickText(window, 'Save endpoint', '.wr-restgo-endpoint-editor');
     await ready(
       window,
-      `document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false' && document.querySelector('.wr-restgo-notice')?.textContent.includes('Endpoint methods saved on RestGO.') === true && document.querySelector('.wr-restgo-endpoint-editor button[type="submit"]')?.disabled === true && document.querySelector('.wr-restgo-workspace [role="alert"]') === null`,
+      `(() => {
+        const header = document.querySelector('.wr-restgo-workspace-header')?.getBoundingClientRect();
+        const body = document.querySelector('.wr-restgo-workspace-body')?.getBoundingClientRect();
+        const toast = document.querySelector('body > .wr-restgo-notice[role="status"]');
+        if (!header || !body || !toast?.textContent.includes('Endpoint methods saved on RestGO.')) return false;
+        const notice = toast.getBoundingClientRect();
+        return getComputedStyle(toast).position === 'fixed'
+          && notice.width > 0 && notice.width <= 360 && notice.height > 0 && notice.height <= 32
+          && Math.abs(body.top - header.bottom) <= 1 && notice.top >= body.top
+          && Math.abs(innerWidth - notice.right - 16) <= 1
+          && document.querySelector('.wr-restgo-workspace')?.getAttribute('aria-busy') === 'false'
+          && document.querySelector('.wr-restgo-endpoint-editor button[type="submit"]')?.disabled === true
+          && document.querySelector('.wr-restgo-workspace [role="alert"]') === null;
+      })()`,
+    );
+    await ready(window, `document.querySelector('.wr-restgo-notice') === null`);
+    log(
+      'renderer RestGO endpoint editor passed: overview, keyboard method tabs, separate publication access, persistent save footer, inline SQL editing, focus, discard, separate GET/PUT drafts, desktop/narrow screenshots and compact save confirmation that dismisses automatically',
     );
     await click(window, 'button[aria-label="Project Explorer"]');
-    await ready(
-      window,
-      `(() => { const item = document.querySelector('.wr-nonvisual-item[aria-label$=", API Client"]'); if (!(item instanceof HTMLElement)) return false; item.dispatchEvent(new MouseEvent('dblclick', { bubbles: true })); return true; })()`,
-    );
+    await openClient();
     await ready(
       window,
       `document.querySelector('[aria-label="Operation name"]')?.value === 'LoadNotes' && document.querySelector('[aria-label="Query parameters value rgouserid"]')?.value === 'user-42' && document.querySelector('[aria-label="Query parameters name pesquisa"]') !== null && document.querySelector('[aria-label="Query parameters name active"]') === null && document.querySelectorAll('.wr-api-operation-list > button').length === 2`,
@@ -2155,7 +2657,7 @@ export async function runApiClientDesignerSmoke(
       throw new Error('GraphQL operation authoring wrote to the RestGO instance.');
     }
     log(
-      `renderer RestGO GraphQL operation editor passed: published schema, one named endpoint with Query and Insert, continuous editor surface, responsive typed filter rows, indented groups, field selection, separate REST API Client editor, searchable grouped GraphQL Client selection and aligned dialog, Data Grid automatic endpoint and Insert binding, protected Data Grid and ComboBox bindings; screenshot ${graphQLClientEvidence}`,
+      `renderer RestGO GraphQL operation editor passed: published schema, endpoint tabs with keyboard navigation and a visible save footer, searchable field labels, named endpoints with Query and Insert, saved and reopened fixed and same-endpoint query mappings on an Insert ComboBox, responsive typed filter rows, indented groups, field selection, separate REST API Client editor, searchable grouped GraphQL Client selection and aligned dialog, Data Grid automatic endpoint and Insert binding, two attached endpoints saved, Data Grid and ComboBox bindings protected and an unused endpoint detached independently; screenshot ${graphQLClientEvidence}`,
     );
     log(
       `renderer API Client designer passed: request, settings and response layout, readable controls, tabs, all methods, light/dark theme, 1080/740 viewport, custom HTTP test, delete final endpoint, save/reopen empty list, recreate endpoint, fixed RestGO URL, Bearer test, safe persistence; screenshots ${screenshotRoot}-custom.png, ${screenshotRoot}-custom-light.png, ${screenshotRoot}-custom-compact.png, ${screenshotRoot}-custom-narrow.png, ${screenshotRoot}-response.png, ${screenshotRoot}-empty.png and ${screenshotRoot}-restgo.png`,

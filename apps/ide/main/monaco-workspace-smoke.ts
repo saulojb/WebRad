@@ -55,6 +55,10 @@ const viewSnapshotExpression = `(() => {
   return {
     editorWidth: bounds.width,
     editorHeight: bounds.height,
+    columnRulers: editor.querySelectorAll('.view-ruler').length,
+    stickyHeader: editor.querySelector('.sticky-widget') !== null,
+    scrollShadow: editor.querySelector('.scroll-decoration') !== null,
+    activeFunction: editor.querySelector('.wr-monaco-active-function')?.getBoundingClientRect().toJSON(),
     scrollWidth: Number.parseFloat(editor.querySelector('.view-lines')?.style.width ?? '0'),
     scrollHeight: Number.parseFloat(editor.querySelector('.view-lines')?.style.height ?? '0'),
 
@@ -293,6 +297,15 @@ export async function runMonacoWorkspaceSmoke(
       `Monaco view state changed across Design/Code: ${JSON.stringify({ before, after })}`,
     );
   }
+  if (Reflect.get(before, 'columnRulers') !== 0 || Reflect.get(after, 'columnRulers') !== 0) {
+    throw new Error(`Monaco rendered a column ruler: ${JSON.stringify({ before, after })}`);
+  }
+  if (Reflect.get(before, 'stickyHeader') || Reflect.get(after, 'stickyHeader')) {
+    throw new Error(`Monaco rendered a sticky header: ${JSON.stringify({ before, after })}`);
+  }
+  if (Reflect.get(before, 'scrollShadow') || Reflect.get(after, 'scrollShadow')) {
+    throw new Error(`Monaco rendered a scroll shadow: ${JSON.stringify({ before, after })}`);
+  }
   log(`renderer Monaco workspace restored view: ${JSON.stringify({ before, after })}`);
 
   sendKey('Z', [command]);
@@ -382,18 +395,96 @@ export async function runMonacoWorkspaceSmoke(
     await waitFor(
       window,
       `(() => {
-        const cursor = document.querySelector('.monaco-editor .cursors-layer > .cursor');
-        const line = [...document.querySelectorAll('.monaco-editor .view-lines .view-line')]
-          .find(node => cursor && Math.abs(node.getBoundingClientRect().top - cursor.getBoundingClientRect().top) < 1);
-        return line?.textContent?.includes('Message(') === true &&
-          document.querySelector('.monaco-editor')?.getAttribute('data-cursor-position')?.endsWith('column 5') === true &&
-          document.querySelector('.monaco-editor')?.getAttribute('data-selection-length') === '0' &&
-          document.activeElement?.closest('.monaco-editor') !== null;
+        const editor = document.querySelector('.monaco-editor');
+        const cursor = editor?.querySelector('.cursors-layer > .cursor');
+        const lines = [...(editor?.querySelectorAll('.view-lines .view-line') ?? [])]
+          .sort((left, right) => left.getBoundingClientRect().top - right.getBoundingClientRect().top);
+        const bodyIndex = lines.findIndex(
+          line => cursor && Math.abs(line.getBoundingClientRect().top - cursor.getBoundingClientRect().top) < 1,
+        );
+        const signature = lines[bodyIndex - 1];
+        const closingBrace = lines[bodyIndex + 1];
+        const highlight = editor?.querySelector('.wr-monaco-active-function');
+        const viewport = editor?.querySelector('.editor-scrollable')?.getBoundingClientRect();
+        if (!signature?.textContent?.includes('BTNMostrarClick(') ||
+            closingBrace?.textContent?.trim() !== '}' || !highlight || !viewport) return false;
+        const bounds = highlight.getBoundingClientRect();
+        const minimap = editor.querySelector('.minimap')?.getBoundingClientRect();
+        const scrollbar = editor.querySelector('.editor-scrollable > .scrollbar.vertical')?.getBoundingClientRect();
+        const contentRight = minimap?.width > 0 && minimap.left > viewport.left
+          ? minimap.left
+          : scrollbar?.width > 0 ? scrollbar.left : viewport.right;
+        const leftGap = Math.abs(bounds.left - viewport.left);
+        const rightGap = Math.abs(bounds.right - contentRight);
+        const topPadding = signature.getBoundingClientRect().top - bounds.top;
+        const bottomPadding = bounds.bottom - closingBrace.getBoundingClientRect().bottom;
+        const { borderTopWidth, mixBlendMode } = getComputedStyle(highlight);
+        const cursorPosition = editor.getAttribute('data-cursor-position');
+        const selectionLength = editor.getAttribute('data-selection-length');
+        const currentLine = editor.querySelector('.view-overlays .current-line, .margin-view-overlays .current-line-margin') !== null;
+        const focused = editor.contains(document.activeElement);
+        const body = lines[bodyIndex]?.textContent;
+        const passed = body?.includes('Message(') === true &&
+          Math.abs(topPadding - 4) < 1 && Math.abs(bottomPadding - 4) < 1 &&
+          !currentLine && leftGap < 1 && rightGap < 1 && borderTopWidth === '1px' &&
+          mixBlendMode === 'soft-light' && cursorPosition?.endsWith('column 5') === true &&
+          selectionLength === '0' && focused;
+        return passed || { body, topPadding, bottomPadding, leftGap, rightGap, contentRight,
+          borderTopWidth, mixBlendMode, cursorPosition, selectionLength, currentLine, focused };
       })()`,
-      `the ${entry} event body after font/layout restoration`,
+      `the ${entry} event body and full-width active function after font/layout restoration`,
     );
   }
+  sendKey('Up');
+  sendKey('End');
+  await waitFor(
+    window,
+    `(() => {
+      const editor = document.querySelector('.monaco-editor');
+      const block = editor?.querySelector('.wr-monaco-active-function')?.getBoundingClientRect();
+      const brackets = [...(editor?.querySelectorAll('.bracket-match') ?? [])]
+        .map(bracket => {
+          const { top, bottom } = bracket.getBoundingClientRect();
+          const { borderRadius, borderTopWidth, boxShadow } = getComputedStyle(bracket);
+          return { top, bottom, borderRadius, borderTopWidth, boxShadow };
+        })
+        .sort((left, right) => left.top - right.top);
+      const passed = block && brackets.length === 2 &&
+        Math.abs(brackets[0].top - block.top - (4 + 2)) < 1 &&
+        Math.abs(block.bottom - brackets[1].bottom - (4 + 2)) < 1 &&
+        brackets.every(({ borderRadius, borderTopWidth, boxShadow }) =>
+          borderRadius === '3px' && borderTopWidth === '0px' && boxShadow.includes('inset'));
+      return passed || { block: block?.toJSON(), brackets, documentFocused: document.hasFocus(),
+        editorFocused: editor?.classList.contains('focused') };
+    })()`,
+    'both matching braces with rounded highlights at the active function boundaries',
+  );
+  const checkbox = `document.querySelector('.wr-code-block-highlight input[type="checkbox"]')`;
+  await waitFor(window, `${checkbox}?.checked === true`, 'the enabled block highlight checkbox');
+  await window.webContents.executeJavaScript(`${checkbox}.focus()`, true);
+  sendKey('Space');
+  await waitFor(
+    window,
+    `${checkbox}?.checked === false && localStorage.getItem('webrad:ide:active-function-highlight') === 'off' && document.querySelector('.monaco-editor .wr-monaco-active-function') === null`,
+    'the disabled block highlight and saved checkbox preference',
+  );
+  sendKey('Space');
+  await waitFor(
+    window,
+    `${checkbox}?.checked === true && localStorage.getItem('webrad:ide:active-function-highlight') === 'on' && document.querySelector('.monaco-editor .wr-monaco-active-function') !== null`,
+    'the restored block highlight after re-enabling the checkbox',
+  );
+  await window.webContents.executeJavaScript(
+    `document.querySelector('.monaco-editor .native-edit-context, .monaco-editor textarea.inputarea')?.focus()`,
+    true,
+  );
+  sendKey(process.platform === 'darwin' ? 'Down' : 'End', [command]);
+  await waitFor(
+    window,
+    `document.querySelector('.monaco-editor')?.getAttribute('data-cursor-position') === ${JSON.stringify(originalEnd)} && document.querySelector('.monaco-editor .wr-monaco-active-function') === null`,
+    'the caret outside the active function and the cleared highlight',
+  );
   log(
-    'renderer Monaco event navigation passed: Designer and Inspector, existing handler body, column 5',
+    'renderer Monaco event navigation passed: Designer and Inspector, existing handler body, column 5, full-width active function, styled brace pair, persisted block highlight checkbox, clear on exit and no current-line highlight',
   );
 }

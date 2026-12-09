@@ -61,7 +61,7 @@ type GridGraphQLEvents = {
 };
 
 interface PendingChange extends WebDataGridPendingChange {
-  readonly overlay: WebGraphQLRow;
+  readonly inputFields: readonly (readonly [path: readonly string[], value: WebGraphQLValue])[];
   readonly keys: Readonly<Record<string, WebGraphQLValue>>;
 }
 
@@ -81,6 +81,7 @@ interface QueryPage {
 }
 
 type GridPageStatus = 'idle' | 'loading' | 'ready' | 'error';
+const minimumLoadingMs = 500;
 
 export interface DataGridGraphQLRow {
   readonly value: WebGraphQLRow;
@@ -121,6 +122,11 @@ function withField(
   const nested = row[field];
   if (typeof nested !== 'object' || nested === null || Array.isArray(nested)) return row;
   return { ...row, [field]: withField(nested as WebGraphQLRow, rest, value) };
+}
+
+function withDraftInputs(row: WebGraphQLRow, draft: PendingChange): WebGraphQLRow {
+  for (const [path, value] of draft.inputFields) row = withField(row, path, value);
+  return row;
 }
 
 function isRowKey(value: WebGraphQLValue | undefined): value is string | number | boolean {
@@ -170,11 +176,13 @@ function rowKeys(paths: readonly string[], row: WebGraphQLRow): WebDataGridMutat
 }
 
 export class DataGridGraphQL {
+  public autoLoad = true;
   #configuration: DataGridGraphQLSourceConfiguration | undefined;
   #source: WebGraphQLSource | null = null;
   #variables: WebGraphQLParameters | undefined;
   #unsubscribe: (() => void) | undefined;
   #query: AbortController | undefined;
+  #loadingUntil = 0;
   #page: QueryPage | undefined;
   #after: (string | null)[] = [null];
   #hasPageNumbers = true;
@@ -211,6 +219,19 @@ export class DataGridGraphQL {
   public get generation(): number {
     return this.#generation;
   }
+
+  public async loadEditorChoicePage(
+    operationId: string,
+    after: string | null,
+    signal: AbortSignal,
+  ): Promise<WebGraphQLPage> {
+    const source = this.#source;
+    if (source?.authenticated !== true || source.executeLookupPageById === undefined) {
+      throw new Error('The GraphQL choices query is unavailable.');
+    }
+    return source.executeLookupPageById(operationId, { after, signal });
+  }
+
   public get authenticated(): boolean {
     return this.#source?.authenticated === true;
   }
@@ -279,7 +300,8 @@ export class DataGridGraphQL {
     const rows: DataGridGraphQLRow[] = [];
     const groups = new Map<string, DraftKeyGroup>();
     for (const draft of this.#changes) {
-      if (draft.kind === 'insert') rows.push({ value: draft.overlay, original: null, draft });
+      if (draft.kind === 'insert')
+        rows.push({ value: withDraftInputs({}, draft), original: null, draft });
       const paths = Object.keys(draft.keys).sort();
       if (paths.length === 0) continue;
       const signature = keySignature(paths, (path) => draft.keys[path]);
@@ -299,7 +321,11 @@ export class DataGridGraphQL {
         if (candidate !== undefined && (draft === null || candidate.id < draft.id))
           draft = candidate;
       }
-      rows.push({ value: draft?.overlay ?? original, original, draft });
+      rows.push({
+        value: draft === null ? original : withDraftInputs(original, draft),
+        original,
+        draft,
+      });
     }
     return rows;
   }
@@ -323,7 +349,7 @@ export class DataGridGraphQL {
     }
     if (previous?.pageSize !== configuration?.pageSize) {
       this.#pageSize = this.#initialPageSize();
-      void this.#refresh(undefined, false);
+      if (this.autoLoad || this.#status !== 'idle') void this.#refresh(undefined, false);
     }
     if (shouldSave && this.#changes.length > 0) this.#saveAutomatically();
   }
@@ -378,16 +404,18 @@ export class DataGridGraphQL {
               // Cursor values do not encode a page number. The first page is the fallback
               // predecessor of an external cursor when no matching history exists.
               if (after !== null && !reuseHistory) history.push(after);
-              this.#resetPage();
-              this.#variables = structuredClone(published);
-              if (first !== undefined) this.#pageSize = first;
-              const index = history.length - 1;
-              this.#after = history;
-              this.#hasPageNumbers = hasPageNumbers;
-              this.#page = { index, result };
-              this.#requestedPage = index;
-              this.#status = 'ready';
-              this.render();
+              const request = this.#beginPageRequest();
+              void this.#completePageRequest(request, () => {
+                this.#variables = structuredClone(published);
+                if (first !== undefined) this.#pageSize = first;
+                const index = history.length - 1;
+                this.#after = history;
+                this.#hasPageNumbers = hasPageNumbers;
+                this.#page = { index, result };
+                this.#requestedPage = index;
+                this.#queryError = undefined;
+                this.#status = 'ready';
+              });
               return;
             }
             if (change.kind === 'session') {
@@ -396,14 +424,17 @@ export class DataGridGraphQL {
             }
             if (change.kind === 'parameters' || change.kind === 'session') {
               this.#variables = undefined;
-              void this.#refresh(undefined, false);
+              if (this.autoLoad) void this.#refresh(undefined, false);
+              else if (change.kind === 'session') this.render();
             }
           });
     this.#pageSize = this.#initialPageSize();
     const generation = this.#generation;
     this.#resetPage();
     queueMicrotask(() => {
-      if (generation === this.#generation && this.#status === 'idle') void this.#load(0);
+      if (this.autoLoad && generation === this.#generation && this.#status === 'idle') {
+        void this.#load(0);
+      }
     });
   }
 
@@ -422,6 +453,7 @@ export class DataGridGraphQL {
   #resetPage(): void {
     this.#query?.abort();
     this.#query = undefined;
+    this.#loadingUntil = 0;
     this.#page = undefined;
     this.#after = [null];
     this.#hasPageNumbers = true;
@@ -442,10 +474,12 @@ export class DataGridGraphQL {
     if (this.#queryOperation() === undefined) return Promise.resolve();
     if (variables !== undefined) this.#variables = structuredClone(variables);
     const previousPage = this.#source?.authenticated === true ? this.#page : undefined;
+    const previousError = this.#source?.authenticated === true ? this.#queryError : undefined;
     const previousAfter = preserveHistory ? this.#after : [null];
     const previousHasPageNumbers = preserveHistory ? this.#hasPageNumbers : true;
     this.#resetPage();
     this.#page = previousPage;
+    this.#queryError = previousError;
     this.#after = previousAfter;
     this.#hasPageNumbers = previousHasPageNumbers;
     return this.#load(0);
@@ -456,6 +490,10 @@ export class DataGridGraphQL {
       return Promise.resolve();
     }
     this.#pageSize = size;
+    if (!this.autoLoad && this.#status === 'idle') {
+      this.render();
+      return Promise.resolve();
+    }
     return this.#refresh(undefined, false);
   }
 
@@ -477,6 +515,34 @@ export class DataGridGraphQL {
     return this.#load(this.#requestedPage);
   }
 
+  #beginPageRequest(): AbortController {
+    this.#query?.abort();
+    const request = new AbortController();
+    this.#query = request;
+    return request;
+  }
+
+  async #completePageRequest(request: AbortController, apply: () => void): Promise<void> {
+    if (this.#query !== request) return;
+    const remaining = this.#loadingUntil - performance.now();
+    if (remaining > 0) {
+      await new Promise<void>((resolve) => {
+        const finish = (): void => {
+          clearTimeout(timer);
+          request.signal.removeEventListener('abort', finish);
+          resolve();
+        };
+        const timer = setTimeout(finish, Math.ceil(remaining));
+        request.signal.addEventListener('abort', finish, { once: true });
+      });
+      if (this.#query !== request) return;
+    }
+    this.#query = undefined;
+    this.#loadingUntil = 0;
+    apply();
+    this.render();
+  }
+
   #load(index: number): Promise<void> {
     const source = this.#source;
     const operation = this.#queryOperation();
@@ -484,12 +550,9 @@ export class DataGridGraphQL {
       if (!this.#disposed) this.render();
       return Promise.resolve();
     }
-    this.#query?.abort();
-    const request = new AbortController();
-    this.#query = request;
+    const request = this.#beginPageRequest();
     this.#requestedPage = index;
     this.#status = 'loading';
-    this.#queryError = undefined;
     const pagination =
       operation.pagination === undefined
         ? {}
@@ -508,23 +571,20 @@ export class DataGridGraphQL {
         }),
       )
       .then(
-        (result) => {
-          if (request.signal.aborted) return;
-          this.#page = { index, result };
-          this.#status = 'ready';
-        },
-        (reason: unknown) => {
-          if (request.signal.aborted) return;
-          this.#queryError = errorFrom(reason);
-          this.#status = 'error';
-        },
-      )
-      .finally(() => {
-        if (this.#query !== request) return;
-        this.#query = undefined;
-        this.render();
-      });
+        (result) =>
+          this.#completePageRequest(request, () => {
+            this.#page = { index, result };
+            this.#queryError = undefined;
+            this.#status = 'ready';
+          }),
+        (reason: unknown) =>
+          this.#completePageRequest(request, () => {
+            this.#queryError = errorFrom(reason);
+            this.#status = 'error';
+          }),
+      );
     this.render();
+    this.#loadingUntil = performance.now() + minimumLoadingMs;
     return read;
   }
 
@@ -559,7 +619,9 @@ export class DataGridGraphQL {
     if (definition === undefined) return undefined;
     if (
       kind !== 'insert' &&
-      (row === null || !definition.keyPaths.some((path) => isRowKey(fieldValue(row, path))))
+      (row === null ||
+        definition.keyPaths.length === 0 ||
+        !definition.keyPaths.every((path) => isRowKey(fieldValue(row, path))))
     ) {
       return undefined;
     }
@@ -614,7 +676,7 @@ export class DataGridGraphQL {
         : this.#changes.find((draft) => draft.id === previousId);
     if (previous?.outcome === 'uncertain')
       throw new Error('Review the uncertain save before editing this row.');
-    let overlay: WebGraphQLRow = row ?? {};
+    const inputFields: [readonly string[], WebGraphQLValue][] = [];
     for (const parameter of operation.parameters) {
       let value = base[parameter.name];
       if (parameter.source.role === 'filter' && row !== null) {
@@ -639,7 +701,7 @@ export class DataGridGraphQL {
       if (value === undefined) continue;
       values[parameter.name] = value;
       if (parameter.source.role === 'input') {
-        overlay = withField(overlay, tokens(parameter.source.fieldPath), value);
+        inputFields.push([tokens(parameter.source.fieldPath), value]);
       }
     }
     if (
@@ -657,7 +719,7 @@ export class DataGridGraphQL {
       row,
       values,
       keys,
-      overlay,
+      inputFields,
       outcome: 'pending',
     });
     this.#changes =
@@ -704,9 +766,10 @@ export class DataGridGraphQL {
     if (page === undefined || change.kind === 'insert') return;
     const rows = [...page.result.rows];
     const rowIndex = rows.findIndex((row) => matchesRow(change, row));
-    if (rowIndex < 0) return;
+    const row = rows[rowIndex];
+    if (row === undefined) return;
     if (change.kind === 'delete') rows.splice(rowIndex, 1);
-    else rows[rowIndex] = change.overlay;
+    else rows[rowIndex] = withDraftInputs(row, change);
     this.#page = { ...page, result: { ...page.result, rows } };
   }
 
@@ -716,6 +779,7 @@ export class DataGridGraphQL {
     changes: readonly PendingChange[],
   ): Promise<void> {
     let applied = 0;
+    let resetPage = false;
     let failure: { change: PendingChange; error: Error } | undefined;
     try {
       for (const change of changes) {
@@ -737,6 +801,7 @@ export class DataGridGraphQL {
           this.#applySavedChange(change);
           this.#changes = this.#changes.filter((candidate) => candidate.id !== change.id);
           applied += 1;
+          resetPage ||= change.kind !== 'update';
         } catch (reason) {
           if (generation !== this.#generation) return;
           const error = errorFrom(reason);
@@ -755,7 +820,7 @@ export class DataGridGraphQL {
     }
     if (generation !== this.#generation) return;
     this.#saveError = failure?.error;
-    if (applied > 0) void this.refresh();
+    if (applied > 0) void (resetPage ? this.refresh() : this.#load(this.#requestedPage));
     this.render();
     const detail = { applied, pendingChanges: this.pendingChanges };
     if (failure !== undefined) {

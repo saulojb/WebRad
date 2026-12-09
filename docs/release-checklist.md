@@ -1,5 +1,46 @@
 # Release checklist for agents and maintainers
 
+## Desktop project association
+
+Both standard Electron runners require `renderer startup project passed:` and
+`renderer system project open passed:`. The smoke opens a real `.wrproj` in a
+path with spaces in a fresh Electron process and checks that it takes priority
+over a different project recorded in the isolated profile. A subsequent
+WebRAD process forwards the same path to the existing IDE. The smoke closes
+that document before proceeding with the existing Welcome workflow. Both open
+checks activate Project Explorer and compare the tree's accessible name to
+the expected project.
+
+When verifying native packages, check the WebRAD document icon and double-click
+an existing `.wrproj` with the IDE closed and with an edited project open.
+Confirm that cancel preserves the edit and that saving opens the requested
+project. Check install, update, and uninstall of the Squirrel association on
+Windows, the document type in the installed macOS app, and MIME, icon, and
+desktop integration after installing each Linux package format.
+
+## Menu item privileges
+
+The Menu smoke saves two privilege tags on a hidden item and one tag on a
+disabled item through the configuration dialog. It checks the saved model
+and both anonymous F9 viewports, including rejection of click and keyboard
+activation. Both runners require `renderer Menu RestGO privileges passed:`.
+The RestGO browser fixture reads the session's tag and the catalog through the
+compiled SDK with a user JWT. It changes the tag twice while a compiled Menu
+is hidden by its reusable placement. Showing the placement restores or revokes
+the hidden and disabled items within four seconds per transition with the same JWT.
+The first revocation holds a session response with the old tag until the Menu
+has been shown again. Keep this ordering and both UI assertions. The Menu must
+read the server's tag after the earlier session check settles. The four packaged
+smoke failures on `ca29c49` stopped at the first revocation.
+[Release run](https://github.com/Atentor/WebRad/actions/runs/46184160695)
+[Validation run](https://github.com/Atentor/WebRad/actions/runs/46184160719)
+
+The same compiled fixture checks that the account settings button retains its
+DOM identity through privilege refreshes and a resize. Clicking that button
+with `crypto.randomUUID` unavailable opens the native modal and loads the
+signed-in user's email. Closing the modal removes it. The existing
+`renderer RestGO browser passed:` evidence includes `menuAccountSettings`.
+
 ## Designer component recovery outside the page
 
 The Designer smoke places the example Label beyond the right and bottom page
@@ -12,6 +53,25 @@ Use Electron's `leftbuttondown` modifier for the drag movement. The mixed-case
 spelling caused TS2820 on all six targets after `v0.0.43`.
 [First failed release verification](https://github.com/Atentor/WebRad/actions/runs/45915873527)
 
+## Element Tree reordering
+
+The Designer workspace smoke drags the example Button above the Label in the
+Element Tree and checks that the fixed canvas coordinates stay the same. It
+switches the page to column layout in the Inspector and drags the Label below
+the Button, requiring the tree order and the measured canvas positions to agree.
+Undo restores the original order in both modes. The smoke restores the page layout
+and selection before continuing. Both runners require
+`renderer element tree fixed reorder passed:` and
+`renderer element tree column reorder passed:`. The smoke also creates an
+empty Group, drops the Label onto the center of its tree row, and checks the
+new tree level and the Label's canvas parent. Undo restores the original
+parent and removes the temporary Group. Both runners require
+`renderer element tree reparent passed:`.
+Before Undo, set the Group to a fit-content column with a 280 px minimum
+and stretch the Label with start alignment. Both runners require
+`renderer Designer nested responsive layout passed:` with the minimum Group
+width and equal content host and Label widths.
+
 ## Data Grid configuration tabs
 
 The Data Grid configuration smoke opens on Data source, edits Appearance
@@ -20,7 +80,30 @@ selected column's editor is shown. It verifies both panes at desktop and
 compact widths, scrolling with visible save actions, and the existing
 appearance, icon, save, reopen, and cancel behavior. The GraphQL binding smoke
 uses Data source to change the client and Columns to check field bindings.
+The configuration smoke selects **Date/Time**, checks that its format input
+is next to the footer at desktop widths, and checks the saved mask after
+reopening. The compiled GraphQL fixture checks the formatted date in a cell.
 Keep the existing configuration and binding pass markers in both runners.
+The same smoke sets the page to column layout and stretches the Data Grid
+while its item alignment is set to start.
+At Tablet and Mobile sizes, the grid fills the column and the dynamic tracks
+fill the scrollport. Both runners require `renderer Data Grid responsive columns passed:`
+with the measured widths.
+The compiled Popup fixture also reveals a grid nested in a stretch column
+inside a row with a Toast. At desktop and mobile widths, check that the idle
+Toast generates no layout box and that the revealed grid fills the available
+width. A visible notification must appear in a fixed viewport region without
+changing page or grid geometry or the document's scroll dimensions. Both runners
+require `renderer Data Grid with viewport Toast passed:` with the measurements.
+The compiled fixture also nests a stretch field with start alignment and
+horizontal margins inside a column, row, and fit-content panel. Hiding the
+fixed-width sibling must shrink the panel while the field continues to fill its
+column. Showing the sibling restores the original geometry. Both runners
+require `renderer nested responsive layout passed:`.
+The configuration smoke checks that **GraphQL auto load** starts enabled in
+the Inspector and is persisted when turned off. The compiled fixture checks
+that the manual grid makes zero requests through login and variable staging,
+then renders the result after explicit query execution.
 
 The configuration smoke switches label languages and checks the navigation and
 Add captions. It reopens the dialog after Save and Cancel to verify the
@@ -31,30 +114,59 @@ fixture checks custom pagination, editor, and draft action labels. It checks the
 action, first-field focus, focus restoration on Cancel, and feedback for draft
 and saving states. It exercises both explicit save paths and verifies that each
 writes only the intended record.
+The endpoint editor smoke configures a fixed ComboBox on an Insert input and
+reopens the endpoint to verify the persisted label and value. It then switches
+the input to a query-backed ComboBox, chooses the same endpoint's saved Query,
+and maps `name` as the label and `id` as the key. Reopen again to verify the
+selected query and both mappings. Keep this evidence in
+`renderer RestGO GraphQL operation editor passed:`.
+The editor opens with a text field, a date field, and a switch for each Boolean.
+It also offers a fixed ComboBox and an independent query-backed ComboBox from
+another endpoint. The query supplies distinct label and key fields and loads
+its next cursor page through **Load more options**. The page query and its
+ComboBox retain their results. The first save sends
+the edited date, Boolean, string key, and numeric key. Reopen the editor with
+those saved values. Later name-only edits omit the untouched inputs.
 The same compiled fixture enables Auto save, stages an edit, verifies that the
 manual Save, Discard, and row Undo actions stay hidden, and confirms the
-mutation is committed without a manual button click. Check exactly three HTTP
-mutations in order and verify the target record and new name for each save.
+mutation is committed without a manual button click. This edit stays on the
+second page after saving. Then select both ComboBox values in the Insert editor
+and verify the inserted record's name and typed keys. Check exactly three
+updates in order and one insert, including each target and sent variable.
 Before starting the Auto save edit, wait for the previous dialog to be removed
 after its native close event and for the saved row's Edit action to be enabled.
+Restore the one-record page size after publishing the external two-record cursor.
 The fixture button and the renderer lookup share `data-graphql-auto-save`.
 The previous spelling mismatch stopped both development smokes and all six
 packaged smokes on `69bb163`, after both explicit saves.
 [Ubuntu development artifact](https://github.com/Atentor/WebRad/actions/runs/45927285849/artifacts/15167446354)
-While GraphQL rows refresh, verify that the empty-row placeholder does not show
-a loading caption and the existing rows do not disappear; the grid's busy
-accessibility state remains intact. Read `aria-busy` from the current scroll
-element because a render replaces that element. Wait for the primary action's
+While GraphQL rows refresh, verify that the existing rows stay visible and the
+loading indicator is displayed over the grid for at least 500 ms. Measure the
+grid and its scrollport before, during, and after the one-row page transition
+and include the measured loading duration in the compiled runtime evidence.
+Read `aria-busy` from the current scroll element because a render replaces
+that element. Wait for the primary action's
 computed hover background to reach the theme color after the transition.
 
-The GraphQL binding smoke reopens the client after binding a Data Grid and a
-ComboBox. The selected endpoint is protected while either control uses it and
-can be cleared after the bindings are removed. The compiled fixture checks
-published cursors with and without matching grid history, including the page
-summary and the Previous action. It also checks that direct checkbox and
-toggle activation stages the same GraphQL draft as the edit dialog, emits the
+The GraphQL binding smoke attaches a second endpoint while the first one is
+bound to a Data Grid. It saves both keys and binds a ComboBox to the second
+endpoint. Each binding protects its own endpoint. Removing the ComboBox allows
+its endpoint to be detached while the Data Grid endpoint remains selected and
+protected. The compiled fixture checks published cursors with and without
+matching grid history, including the page summary and the Previous action. It
+also checks that direct checkbox and toggle activation stages the same GraphQL
+draft as the edit dialog, emits the
 change event, and can be undone to restore the source values. It verifies that
-row actions render above the grid while pagination remains at the bottom.
+row actions render above the grid while pagination remains at the bottom. The
+Actions header and body align in a compact column where Edit and Undo fit side
+by side when both are present.
+
+The compiled RestGO fixture checks the option background, text, and native
+color scheme after switching to Light and Dark. It uses the ComboBox with its
+default gradient and the Data Grid page-size selector. It also checks the
+Data Grid toolbar, pager, edit dialog, and date field against the project theme
+colors. Retain the measured geometry and colors in
+`renderer GraphQL Data Grid compiled runtime passed:`.
 
 ## Ubuntu packaged workbench resize on v0.0.40 (2026-11-20)
 
@@ -307,9 +419,10 @@ Unknown brand markers, malformed SVGs and unmapped Monaco icons still fail.
 
 The style-parity browser fixture must give the Default Designer canvas the same
 logical width as its compiled Preview. Default follows the available scroll
-host width, so account for zoom and the host's 32px horizontal padding on each
-side when sizing the fixture. Preserve every style, alignment and geometry
-comparison across both layouts, themes, widths and zoom levels.
+host width, with zero external padding and no additional bottom margin.
+Account for zoom when sizing the fixture, without adding horizontal padding.
+Preserve every style, alignment and geometry comparison across both layouts,
+themes, widths and zoom levels.
 
 The page-title polling regression fixture must expose the real shell's
 `data-project-save-state="Saved"` contract. The removed toolbar label does not
@@ -421,6 +534,16 @@ with matching 1px bottom borders and border colors. Both rows use the shared
 layout. The interaction has not been executed; rendered alignment remains
 unverified. Retain the existing evidence marker and native release gates.
 
+## Preview browser actions
+
+The compiled F9 smoke uses browser anchors to download a Blob and follow a
+loopback HTTP redirect to an attachment. It checks both files saved by Electron.
+It activates an external anchor and the runtime's `Navigate` action with
+`newWindow: true`, and checks both destinations passed to the system-browser API
+while the Preview and IDE stay on their original URLs.
+The smoke captures the system-browser call locally. Both runners require
+`renderer Preview browser actions passed:`. This interaction has not run.
+
 ## Main toolbar removal (2026-11-19)
 
 The entire main toolbar, including Beta, Web, document tab, status and action
@@ -439,9 +562,9 @@ from the top toolbar. The existing shell smoke checks placement and the disabled
 welcome state. Preview interactions retain the Build and run (F9) accessible
 label and exercise the relocated control. This update has not been executed.
 
-The existing Design/Code geometry interaction also requires two filled unsaved
-dots when the active document is dirty and none when saved, preserving the view
-icons. It also requires computed and rendered 8 x 8px dimensions for all visible
+The document view geometry interaction also requires a filled unsaved dot on
+each tab when the active document is dirty and none when saved. It also requires
+computed and rendered 8 x 8px dimensions for all visible
 unsaved dots in document tabs, save status, view tabs and Project Explorer. Visible
 Explorer rows must match their document tab's dirty indicator by stable ID. This updated interaction
 has not been executed.
@@ -474,6 +597,19 @@ tabs aligned with the editor edge, rounded top corners, square bottom corners
 and the selected tab's background and bottom border matching the editor surface.
 Both runners now require the navigation evidence marker. These checks have not
 been run; rendered appearance remains unverified.
+
+Pages and reusable definitions now include **Nonvisual Components** beside
+**Design** and **Code**. The document navigation smoke uses End to open the new
+tab and Home to return to Design. It checks three aligned tabs and the matching
+dirty indicators. The Output dock smoke checks that the canvas fills the editor
+above the dock. The File Download smoke drops a component into the tab and
+selects it there. The delete icon, Edit menu, and Delete key open the same
+confirmation. The smoke verifies aligned content, buttons at least 34 px high,
+a shadow-free modal, Cancel focus, focus restoration, cancellation with both
+Cancel and Escape, and removal after confirmation. The API Client smoke keeps its
+icon and tester checks, and the Popup smoke returns to Design to check the
+floating editor. The existing markers remain required. These interactions have
+not been run.
 
 ## Workbench divider release (2026-11-19)
 
@@ -804,21 +940,20 @@ Both development and packaged Windows x64 smokes passed this interaction on
 Both runners require `renderer RestGO connection layout passed:`. The existing
 settings smoke also expects confirmation after one application of the instance
 URL and API token, then verifies persistence after Save. The workflow edits the
-always-visible API defaults and User session
-fields, then checks the separate project configuration and IDE-only
-administration/development cards, unboxed 24 px heading icons, readable controls
-and a single-column panel layout that fills the available content width without
-horizontal overflow. At desktop and narrow sizes it verifies that the API defaults, session settings
+API defaults and User session fields in Application, then opens Administration and
+Development login. It checks the selected tab, the fixed Apply configuration
+footer, the unboxed 24 px section heading icons, readable controls and panel
+width without horizontal overflow. At desktop and narrow sizes it verifies that the API defaults, session settings
 and development-login fields use two columns where the workspace has room and
 one column otherwise, then captures presented frames of the application,
-session and IDE cards and the expanded development login. The API Client
+session, administration and expanded development login. The API Client
 workflow opens the development-login disclosure and uses the shorter Sign in/Sign
 out actions while retaining session, JWT and password-clearing evidence. Both
 runners also require `renderer RestGO administrative layout passed:`. After a
 real fixture admin connection, that workflow verifies the secure-remember
 message and resulting encrypted/session storage state, connected URL, catalog
 counts, available actions, horizontal and narrow layouts, and overflow. It
-checks that the verification notice floats below the header without shifting
+checks that the verification toast is fixed to the upper-right corner without shifting
 the workspace and dismisses automatically. The connected administrative card
 is captured at both sizes.
 Both runners also require `renderer RestGO published APIs layout passed:`. The
@@ -830,8 +965,10 @@ desktop and narrow sizes. It unpublishes and republishes a fixture API through t
 real controls, checks the status-specific action colors, icons and accessible
 names, verifies that no success banner appears for either transition, captures
 both action states and restores the fixture. It also focuses the published API
-search, checks the complete-field outline and absence of an inner outline,
+search, checks that filters sit above the independently scrolling catalog,
+checks the complete-field outline and absence of an inner outline,
 filters and clears a query, and captures focus at both workspace sizes.
+The methods row shares the publication surface, with a divider between publications.
 These updated interactions have not been executed for this UX change.
 
 Both runners require `renderer RestGO API Client grouped import passed:`. The
@@ -844,13 +981,41 @@ been run.
 
 Both runners require `renderer RestGO endpoint editor passed:`. The existing
 API Client flow checks the endpoint database default, manual All databases
-selection across refresh and combined search, then the grouped endpoint overview and publication-access
-defaults, waits for loading to finish with no progress banner before overview
-screenshots, opens the SQL dialog at desktop and narrow sizes, checks viewport
-containment and keyboard focus containment/return, cancels edits and closes with
-Escape, then applies GET/PUT drafts. Applying and cancelling must not write to
-RestGO before Save endpoint. The original server-save and imported-client
-synchronization assertions remain required. This updated flow has not been run.
+selection across refresh and combined search, then opens Publication and checks
+its access defaults. It checks the fixed save footer in Overview and sends a native
+ArrowRight after confirming Overview focus at each viewport size. It verifies
+GET selection and focus before checking the SQL editor. The inline SQL editor
+spans the width below Execution and reaches the bottom of the panel above the
+save footer. It checks that Monaco
+colors keywords, functions, identifiers, operators and strings in the active theme and renders
+SQL at font weight 300. At desktop and
+narrow sizes, the smoke checks that focus highlights the whole SQL group,
+types into the draft and verifies
+that Discard changes restores the saved script. It then edits GET and PUT and
+checks that drafts survive switching tabs. Editing and discarding must not write
+to RestGO before Save endpoint. After saving, the smoke checks that the compact
+confirmation is fixed to the upper-right corner, leaves the workspace in place and dismisses
+automatically. The server-save and imported-client synchronization assertions
+remain required. This updated flow has not been run.
+
+On `9fd7a7a`, the macOS Intel packaged smoke selected GET and measured the
+expected editor bounds, but it never found the rendered `SELECT` token. Register
+Monaco's official PostgreSQL grammar synchronously in the lazy SQL editor
+before creating its first model. Require the PostgreSQL language and the
+rendered keyword color, and record token text, classes, and colors on failure.
+Keep the existing deadline and subsequent editing and persistence assertions.
+[Job log](https://github.com/Atentor/WebRad/actions/runs/48184940381/job/147897561117)
+[Failure artifact](https://github.com/Atentor/WebRad/actions/runs/48184940381/artifacts/16228358257)
+
+On `3f7cda4`, macOS Intel passed and the macOS ARM64 packaged smoke showed
+the whole single-line query as one neutral token, despite the correct `pgsql`
+model and layout. Monaco 0.58's visible-range pass can skip the first invalid
+line when it is also the last visible line, leaving it to idle tokenization.
+Use Monaco's model-line colorizer for short one-line SQL on mount and model
+changes. The smoke also checks the restored query's visible keyword color
+after Discard changes, within the existing deadline.
+[Job log](https://github.com/Atentor/WebRad/actions/runs/48188381576/job/147909497089)
+[Failure artifact](https://github.com/Atentor/WebRad/actions/runs/48188381576/artifacts/16231636457)
 
 Both runners require `renderer RestGO GraphQL operation editor passed:`. The IDE
 opens GraphQL from RestGO, reads an authenticated fixture schema and enables
@@ -859,12 +1024,29 @@ configures a typed query filter and return fields, checks that unpublished
 Delete is disabled, and verifies the shared name and both saved action contracts.
 It saves and reopens a field display name shared by Query and Insert and
 checks that an unlabeled field suggests its original name.
+The smoke enables actions in Overview, opens Query with the keyboard, and
+searches for a source field in Field labels. At both viewport widths, it checks
+that the action panel belongs to its selected tab and can scroll independently
+of the visible save footer.
 The operator selector
 shows `=` and `<>`, and the saved filter retains `neq`. It reopens the single
 table entry and adds a draft OR group with a condition. At desktop and narrow
 widths it checks the continuous editor surface, responsive filter rows, matching
 30 px heights for fields, selectors and condition buttons, indentation of the
-group, inline pagination and absence of horizontal overflow.
+group, inline pagination and absence of horizontal overflow. The Return fields
+tree must show collapsed relationships, compact rows, Lucide field/relationship
+icons, highlighted selections, right-aligned GraphQL types, the collection filter,
+search, selected-field count, and
+Expand All/Collapse All controls without a redundant table header or toolbar
+overflow. The smoke selects the readable descending sort direction and verifies
+that `DescNullsLast` is saved and restored. It checks that sort and pagination
+sit beside the fields in wide editors and below the fields in narrow editors.
+The editor uses the panel's full content width. The schema fixture includes a
+long field list so the smoke can verify that the tree grows past 360 px, uses
+the panel scrollbar, and keeps relationship chevrons aligned on the left.
+The Insert tab shows fields to write before return fields. The endpoint list
+stacks its name and database/table metadata and
+never breaks the endpoint name mid-word.
 It captures both presented frames, removes the draft group and confirms the
 editor is clean. Authoring must use read-only RestGo requests.
 In the Designer, the Data Grid initially has no endpoint for an empty GraphQL
@@ -873,7 +1055,10 @@ between Active and Inactive to check the draft selection. It sees Query and
 Insert on the same row and saves while that row is hidden by the filter. The
 Data Grid selects the named endpoint automatically and enables Insert when
 record editing is turned on. The flow reopens its binding and a ComboBox
-binding, checks that both protect the endpoint, and clears it after removal.
+binding. It checks both endpoints in the control selectors and verifies that
+the Data Grid offers actions from the chosen endpoint. It saves and reloads both
+client endpoint keys, checks the binding guards, and detaches an unused endpoint
+while the other binding remains active.
 The API Client editor still exposes HTTP requests and the grid offers both client types.
 The GraphQL Client layout check aligns the full-width header and footer,
 the search and status controls, and the operation list. It checks that the
@@ -882,8 +1067,10 @@ in `*-graphql-client.png`. The Save action stays visible.
 This updated flow has not been run.
 
 Both runners require `renderer GraphQL Data Grid compiled runtime passed:`. The
-compiled browser fixture resolves Query and Update from the client endpoint key
-and checks field labels in the record editor with and without a grid override.
+compiled browser fixture resolves operations from two attached endpoint keys.
+It checks that executing a typed query from the second endpoint leaves the first
+endpoint's Data Grid and ComboBox results intact and checks field labels in the
+record editor with and without a grid override.
 It uses GraphQL Client for Data Grid cursor navigation and checks the ComboBox's
 independent labels and keys. It prepares a selected query's
 typed parameter in one action and calls that operation's `execute()` in another.
@@ -891,6 +1078,16 @@ It checks that the Data Grid shows the filtered result and updates again
 when the filter is cleared, then exercises record drafts, undo and an
 explicit change save.
 This updated flow has not been run.
+
+Both runners require `renderer File Download Inspector and Interact passed:`
+and `renderer File Download compiled runtime passed:`. The Inspector smoke
+inserts File Download from the nonvisual palette and checks its three events.
+The compiled fixture holds an HTTP response halfway through the download until
+the typed handler reports an intermediate number. It then checks 100 percent,
+the finished result, and the bytes saved by Electron. The template chooser also
+requires `renderer Aurora File Download example passed:` for the Files page's
+button and progress bindings. The browser template test runs that button in
+Preview and exported output using the bundled JSON.
 
 Both runners require `renderer Payments Inspector and Interact passed:` and
 `renderer Payments compiled runtime passed:`. The existing nonvisual Inspector
@@ -912,10 +1109,20 @@ Client designer smoke exercises a real response without CORS headers and checks
 that the browser failure reports request origins and actionable guidance. This
 evidence has not been run for the diagnostic change.
 
-The `renderer UX Designer editing passed:` workflow also inserts a Popup through
-the palette, measures its centered editor and canvas-sized translucent backdrop,
-inserts a child while the Popup remains open, and confirms that the backdrop is
-removed when selecting the page. This new Designer evidence has not been run.
+The `renderer UX Designer editing passed:` workflow drops a Popup from the
+palette, verifies that it opens selected in Design, and undoes the insertion.
+It also inserts a Popup through the palette with Enter and measures the editor,
+selection frame, and translucent backdrop
+against the visible canvas on a tall page, then scrolls and reopens the Popup
+while preserving the scroll offset. It verifies that a page input cannot receive
+focus and that a native click over it leaves the Popup selected. It inserts and
+selects a child, then uses Escape to dismiss the Popup and restore page selection.
+A native wheel gesture leaves the canvas at its existing scroll offset while the
+Popup is open and scrolls the page again after dismissal.
+Both smoke runners require `Popup drop opens its editor in Design`,
+`Popup centered in visible canvas after scrolling and reopening`
+plus `Popup blocks canvas background focus and selection` and
+`Popup locks and restores canvas scrolling`.
 
 The existing `renderer API Client designer passed:` workflow also checks the
 request, settings and response sections, readable controls and bounded layout at
@@ -1018,14 +1225,15 @@ Aurora surface/input/button gradients and shadows,
 associated Edit labels and decorative field icons with unclipped geometry in Designer
 and F9, real compiled password input focus with the project Style's visible outer
 indicator and no inner outline or shadow, preview/runtime form-spacing parity,
-palette/configuration persistence, Panel, native modal
-Popup and mobile field geometry. The default desktop form uses 14 px type,
+palette/configuration persistence (including Registration metadata), Panel, native modal
+Popup and mobile field geometry. The compiled sign-in button is centered at
+120 px with the default caption. The default desktop form uses 14 px type,
 36 px fields, 20 px panel padding on all sides in desktop/mobile, 8 px field gaps
 and a shared remember/password-options row; the
 registration card with the default bound label styles fits within 500 px. Mobile inputs retain at least 44 px touch
 height and 16 px type. `renderer Login authentication passed:` exercises
 the compiled typed template against the existing RestGo HTTP fixture, including
-registration without automatic authentication, mismatch/error feedback, login,
+registration without automatic authentication, Tag and Filter round-trip, mismatch/error feedback, login,
 the shared session and password clearing. Keep the fixture boundary explicit;
 these records do not establish a live RestGo deployment's behavior. The workflow
 must be executed under an explicit validation request before claiming it passed.

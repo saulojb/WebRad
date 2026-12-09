@@ -6,6 +6,7 @@ import type { BrowserWindow } from 'electron';
 import { loadProjectFiles } from './project-files';
 import { capturePresentedSmokePage } from './smoke-capture';
 import { colorInputValueMatches } from './smoke-color-input';
+import { setInspectorLayoutOption } from './smoke-inspector-drafts';
 
 interface DataGridSmokeOptions {
   readonly projectPath: string;
@@ -13,6 +14,9 @@ interface DataGridSmokeOptions {
 }
 
 const dialogSelector = '.wr-data-grid-configuration-dialog';
+const secondColumnSelector = `${dialogSelector} [role="listbox"] li:nth-child(2) [role="option"]`;
+const dateFormatLabel = 'Date/time format for Data Grid column 2';
+const dateFormat = 'yyyy-MM-dd HH:mm:ss';
 const labelValues = [
   ['previous', 'Previous results'],
   ['edit', 'Change record'],
@@ -169,6 +173,20 @@ async function assertSavedEditor(window: BrowserWindow): Promise<void> {
       })()`,
     );
   }
+  await click(window, secondColumnSelector);
+  await ready(
+    window,
+    `(() => {
+      const format = document.querySelector(${JSON.stringify(labelledControl(dateFormatLabel))});
+      const footer = document.querySelector(${JSON.stringify(labelledControl('Footer for Data Grid column 2'))});
+      if (format?.value !== ${JSON.stringify(dateFormat)} || !footer) return false;
+      const formatBounds = format.getBoundingClientRect();
+      const footerBounds = footer.getBoundingClientRect();
+      return !matchMedia('(min-width: 861px)').matches ||
+        (Math.abs(formatBounds.top - footerBounds.top) < 1 && formatBounds.left > footerBounds.right);
+    })()`,
+  );
+  await click(window, `${dialogSelector} [role="listbox"] li:first-child [role="option"]`);
 }
 
 async function captureConfiguration(
@@ -268,6 +286,8 @@ export async function runDataGridConfigurationSmoke(
   window.webContents.on('console-message', captureError);
   let gridId: string | undefined;
   let configurationSaves = 0;
+  let layoutChanges = 0;
+  let autoLoadChanged = false;
   let eventBound = false;
   let sourceRestored = true;
   try {
@@ -306,6 +326,58 @@ export async function runDataGridConfigurationSmoke(
     );
     if (typeof gridName !== 'string' || gridName.length === 0)
       throw new Error('Data Grid name was unavailable in the Inspector.');
+    await click(
+      window,
+      `[role="treeitem"][data-component-id=${JSON.stringify(page.rootComponentId)}]`,
+    );
+    layoutChanges += await setInspectorLayoutOption(window, 'Container layout', 'column');
+    await click(window, `[role="treeitem"][data-component-id=${JSON.stringify(gridId)}]`);
+    layoutChanges += await setInspectorLayoutOption(window, 'Responsive width', 'stretch');
+    layoutChanges += await setInspectorLayoutOption(window, 'Item alignment', 'start');
+    await click(window, 'button[role="tab"][aria-label="Responsive"]');
+    const gridSelector = `.wr-page-surface [data-designer-node-id=${JSON.stringify(gridId)}]`;
+    const widths: unknown[] = [];
+    try {
+      for (const preset of ['Tablet', 'Mobile']) {
+        await click(window, `.wr-viewport-presets button[aria-label="${preset}"]`);
+        await ready(
+          window,
+          `(() => {
+            const node = document.querySelector(${JSON.stringify(gridSelector)});
+            const host = node?.parentElement;
+            const scroll = node?.querySelector('.wr-data-grid-scroll');
+            const header = scroll?.querySelector('.wr-data-grid-header-row');
+            if (!host?.classList.contains('wr-runtime-children-column') ||
+                !scroll || !header || scroll.clientWidth <= 0) return false;
+            const tracks = getComputedStyle(header).gridTemplateColumns.split(' ').map(parseFloat);
+            const width = tracks.reduce((sum, track) => sum + track, 0);
+            return tracks.length === 3 && Math.abs(width - scroll.clientWidth) <= 1 &&
+              Math.abs(host.clientWidth - node.offsetWidth) <= 1;
+          })()`,
+        );
+        widths.push(
+          await window.webContents.executeJavaScript(
+            `document.querySelector(${JSON.stringify(gridSelector)} + ' .wr-data-grid-scroll').clientWidth`,
+            true,
+          ),
+        );
+      }
+      const [tabletWidth, mobileWidth] = widths;
+      if (
+        typeof tabletWidth !== 'number' ||
+        typeof mobileWidth !== 'number' ||
+        tabletWidth <= mobileWidth
+      )
+        throw new Error(
+          `Data Grid did not shrink with the Designer viewport. Widths ${widths.join(', ')}`,
+        );
+      log(
+        `renderer Data Grid responsive columns passed: Tablet ${tabletWidth}px, Mobile ${mobileWidth}px`,
+      );
+    } finally {
+      await click(window, '.wr-viewport-presets button[aria-label="Default"]');
+      await click(window, 'button[aria-label="Design"]');
+    }
     await click(window, 'button[role="tab"][aria-label="Events"]');
     const calcRow = `Array.from(document.querySelectorAll('.wr-inspector-event-row')).find((row) => row.querySelector('label')?.textContent?.trim() === 'OnCalcCell')`;
     await ready(window, `${calcRow} instanceof HTMLElement`);
@@ -444,14 +516,16 @@ export async function runDataGridConfigurationSmoke(
     await click(window, '.wr-icon-picker-dialog [data-icon-picker-option="check"]');
     await ready(window, `document.querySelector('.wr-icon-picker-dialog') === null`);
     const columnList = `${dialogSelector} [role="listbox"]`;
-    const secondColumn = `${columnList} li:nth-child(2) [role="option"]`;
-    await click(window, secondColumn);
+    await click(window, secondColumnSelector);
     await ready(
       window,
       `document.querySelector(${JSON.stringify(labelledControl('Header for Data Grid column 1'))}) === null &&
         document.querySelector(${JSON.stringify(labelledControl('Header for Data Grid column 2'))})?.value === 'Column 2' &&
-        document.querySelector(${JSON.stringify(secondColumn)})?.textContent.trim() === 'Column 2 Text'`,
+        document.querySelector(${JSON.stringify(secondColumnSelector)})?.textContent.trim() === 'Column 2 Text' &&
+        document.querySelector(${JSON.stringify(labelledControl(dateFormatLabel))}) === null`,
     );
+    await setField(window, 'Cell type for Data Grid column 2', 'datetime');
+    await setField(window, dateFormatLabel, dateFormat);
     await click(window, `${columnList} li:first-child [role="option"]`);
     await openConfigurationTab(window, 'labels');
     await ready(
@@ -521,9 +595,31 @@ export async function runDataGridConfigurationSmoke(
     await setField(window, 'language', 'custom');
     await assertSavedEditor(window);
     await click(window, 'button[aria-label="Close Data Grid configuration"]');
+    const autoLoadId: unknown = await window.webContents.executeJavaScript(
+      `Array.from(document.querySelectorAll('.wr-inspector-name')).find((label) => label.textContent?.trim() === 'GraphQL auto load')?.htmlFor`,
+      true,
+    );
+    if (typeof autoLoadId !== 'string' || !autoLoadId)
+      throw new Error('Data Grid GraphQL auto load was unavailable in the Inspector.');
+    const autoLoad = `[id=${JSON.stringify(autoLoadId)}]`;
+    await ready(window, `document.querySelector(${JSON.stringify(autoLoad)})?.checked === true`);
+    await click(window, autoLoad);
+    autoLoadChanged = true;
+    await ready(window, `document.querySelector(${JSON.stringify(autoLoad)})?.checked === false`);
+    await window.webContents.send('webrad:menu-command', 'file.save');
+    await ready(
+      window,
+      `document.querySelector('[data-project-save-state]')?.getAttribute('data-project-save-state') === 'Saved'`,
+    );
+    const saved = await loadProjectFiles(projectPath);
+    const savedGrid = saved.project.pages
+      .find((candidate) => candidate.id === page.id)
+      ?.components.find((candidate) => candidate.id === gridId);
+    if (savedGrid?.props.autoLoad !== false)
+      throw new Error('Data Grid GraphQL auto load did not save as disabled.');
     if (errors.length > 0) throw new Error(`Data Grid renderer errors: ${errors.join('\n')}`);
     log(
-      `renderer Data Grid configuration passed: table palette icon; source, column, appearance and labels tabs; column selection and single detail pane; 2 rounds of all 8 toggles; row/column modes; cell kinds and icon picker; label language presets, custom captions and save button setting; save, reopen, cancel; screenshots ${screenshots.join(', ')}`,
+      `renderer Data Grid configuration passed: table palette icon; source, column, appearance and labels tabs; column selection and single detail pane; 2 rounds of all 8 toggles; row/column modes; cell kinds, saved date/time format beside the footer, and icon picker; label language presets, custom captions and save button setting; save, reopen, cancel; Inspector GraphQL auto load defaults to enabled and saves as disabled; screenshots ${screenshots.join(', ')}`,
     );
   } finally {
     if (gridId !== undefined && !window.isDestroyed()) {
@@ -538,7 +634,9 @@ export async function runDataGridConfigurationSmoke(
       await click(window, 'button[aria-label="Design"]');
       const treeSelector = `[role="treeitem"][data-component-id=${JSON.stringify(gridId)}]`;
       await click(window, treeSelector);
-      for (let undo = 0; undo < configurationSaves + 1 + (eventBound ? 1 : 0); undo++) {
+      const undoCount =
+        configurationSaves + layoutChanges + 1 + Number(eventBound) + Number(autoLoadChanged);
+      for (let undo = 0; undo < undoCount; undo++) {
         await window.webContents.executeJavaScript(
           `document.querySelector(${JSON.stringify(treeSelector)}).dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, bubbles: true, cancelable: true }))`,
           true,

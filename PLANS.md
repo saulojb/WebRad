@@ -21,6 +21,407 @@ persistence and `tab_<name>` URL sync, and `Navigate()` interception for pages
 shown in tabs. See [docs/page-tabs.md](docs/page-tabs.md). Validation was not run
 (not requested); existing tests that count default styles may need updating.
 
+## RestGO SQL syntax in the packaged editor
+
+Register the official PostgreSQL tokenizer before the first SQL model is
+created. Retain native endpoint navigation, editor geometry, visible token
+colors, and draft persistence in the Electron smoke. The macOS Intel packaged
+run passed on `3f7cda4`. On macOS ARM64, the registered grammar still left a
+single-line query uncolored. Tokenize short single-line SQL directly on mount
+and model changes, and verify the visible color after discarding a draft.
+The follow-up requires a fresh native verification run.
+
+## Windows validation for the current checkout
+
+Synchronize generated sources after the lint and formatting fixes. Keep the
+File Upload integration assertion in sync with the generated handler and bind
+the responsive Popup fixture's Data Grid to a valid local API Client operation.
+
+Local validation passed on Windows x64 with Chrome enabled. All 1,836 tests
+across 245 files, Windows packaging, and all 15 Electron smoke commands passed,
+including simulated updates. The production dependency audit reported zero
+vulnerabilities. Logs are in `artifacts/validation-2026-12-08/`.
+
+## Full-width active function highlight
+
+Use Monaco's native block width for the active function highlight. The Electron
+smoke checks both code viewport edges when opening existing handlers and checks
+the right edge during typing. Disable Sticky Scroll and the top scroll shadow
+in the Code editor. Check the scrolled view before and after remounting.
+Validation was not requested.
+
+## Data Grid loading transition
+
+Show the GraphQL loading indicator over the grid for at least 500 ms. Keep
+the toolbar and scrollport in place and retain the previous rows during the
+request. The compiled RestGO smoke checks the indicator duration and layout
+while moving between cursor pages. Validation was not requested.
+
+## Menu account settings activation
+
+Keep the account settings button mounted through Menu refreshes within the
+same viewport mode. Derive the account dialog's DOM IDs from the Menu instance.
+The compiled RestGO smoke checks button identity after session and layout
+refreshes, then opens and closes the signed-in profile without
+`crypto.randomUUID`. Validation was not requested.
+
+## Responsive layout in nested groups
+
+Project cross-axis stretch sizing independently of alignment. Let regular
+row and column groups derive their fit-content dimensions from the browser
+so hiding a child can shrink the parent. Keep envelope measurement for fixed
+and anchored children and for dedicated content hosts. The Electron smoke
+takes geometry before hiding a fixed-width sibling, after the panel shrinks,
+and after the original layout is restored. The Designer smoke stretches a
+start-aligned Label inside a fit-content group with a minimum width.
+Validation was not requested.
+
+## Data Grid responsive width
+
+Size Designer column tracks from the mounted scrollport, as the browser runtime
+does. Keep the configured column minimums as the grid's intrinsic width so
+resolved tracks cannot hold an auto-sized grid open. The Electron smoke checks
+the grid in a column at Tablet and Mobile widths. The compiled FLJ_BigData page
+also exposed a separate collapse: the mounted Toast host filled the page's
+row before any message was shown. Keep that host out of page layout and
+exercise the grid after revealing a hidden section. The idle Toast generates
+no layout box, and a notification in the fixed viewport region preserves the
+page geometry and scroll dimensions. Validation was not requested.
+
+## Hosted RestGO endpoint editor smoke
+
+The macOS ARM64 packaged smoke at `9383320` rendered the saved GET script
+after returning to the editor at 900 × 800 and timed out on a combined
+focus, layout, and syntax-color assertion. The smoke sends ArrowRight through
+Electron after confirming that Overview has focus, verifies the resulting tab
+focus separately, and reports the measured editor bounds and syntax color if
+the SQL assertion fails. The bounds use the scrollport's client height.
+
+## Windows validation of the current checkout
+
+Align Monaco URI and project bridge test doubles with their current contracts.
+Reset the Designer's floating editor viewport when its selection closes.
+Verify File Upload metadata in the registry and generated event handlers.
+Keep the video parity fixture's scrollbar gutter stable across widths.
+Verify the GraphQL field selection label and the Project Explorer tree name
+after opening a project through the operating system. Run the Monaco bracket
+checks with Chromium focus emulation and account for the minimap when the
+active function extends beyond the code viewport. Send the Popup wheel gesture
+through Chromium and keep focus active through the RestGO SQL edit and its
+visual checks. The portable suite passed all 1,836 tests across 245 files
+with Chrome enabled on Windows x64. The rebuilt Windows package and all 15
+local smoke commands passed, including the simulated update workflow.
+
+## Desktop project associations
+
+Register `.wrproj` in Windows Squirrel installs, macOS app bundles, and Linux
+Debian and RPM packages using the bundled WebRAD icon. Open startup documents
+before restoring the last project and route subsequent requests to the active
+workspace through its existing save and discard flow. The Electron smoke covers
+paths with spaces on fresh startup and forwarding from a second process, and
+checks that a startup document takes precedence over the last recorded project.
+Validation commands were not run.
+
+## RestGO workspace layout
+
+Success confirmations appear in a compact toast fixed to the upper-right corner and dismiss
+automatically after four seconds. The existing Electron smoke checks the
+endpoint save toast's size, placement and automatic dismissal. Validation was
+not requested.
+
+Connection, Published APIs, Endpoints and GraphQL share the panel header and
+keyboard tab controls where applicable. Connection separates application
+configuration, administration and development login. The catalog keeps filters
+above its scrolling list. Endpoints has tabs for Overview, each HTTP method and
+Publication, with Save endpoint visible during endpoint edits. The existing
+Electron smokes follow these controls at desktop and narrow widths. Validation
+was not requested.
+
+Published APIs uses a single divider between entries. The methods row shares
+the surface with its URL and access details.
+
+The endpoint method tab edits SQL directly below Execution. The editor uses the
+available panel width and height above the save footer. SQL changes enter each
+method's draft as the user types. The smoke checks editing and discard at desktop
+and narrow widths. Validation was not requested.
+
+SQL focus highlights the whole editor group. The Electron smoke checks the
+group outline and the text area's visual state while typing.
+
+The inline SQL editor uses the existing Monaco package and its PostgreSQL
+grammar with the IDE theme. The smoke checks syntax color and method drafts.
+Validation was not requested.
+
+SQL shares the main code editor's colors for keywords, strings and bracket pairs
+in both IDE themes. SQL identifiers are green, functions are amber, and word
+operators use the keyword color.
+The SQL editor uses the bundled JetBrains Mono Light at weight 300.
+
+## GraphQL endpoint editor
+
+The endpoint editor opens on Overview with the published source, endpoint name,
+and action controls. Enabled actions have their own tabs. Field labels have a
+searchable tab shared by all actions. The editor keeps Save endpoint and
+Discard changes in view while the tab content scrolls. The Electron smoke
+covers keyboard tab navigation, label search, saved action drafts, and footer
+placement at desktop and narrow widths. Validation was not requested.
+
+The action tabs now show a clear empty state for conditions and write fields.
+Update presents record conditions before write fields. Return fields highlight
+selected rows and align GraphQL types on the right. Query places sorting and
+pagination beside the field list in wider panels and stacks them in narrower
+panels. The Electron smoke checks both layouts and preserves the GraphQL sort
+value through save and reopen. Validation was not requested.
+
+The action editor uses the panel width, and the return field list grows with
+its content using the panel scrollbar. Relationship chevrons stay aligned with
+scalar rows. The smoke covers the responsive layout with a longer field list.
+
+## Reordering components in the Element Tree
+
+Drag a component before or after a sibling to update the container's saved child
+order. The Designer canvas follows that order in row and column layouts. Fixed
+coordinates and anchored offsets are preserved. Drops use the Designer command
+history. The Electron smoke checks fixed coordinates, column geometry, and Undo.
+Validation was not requested.
+
+The center of a container row accepts a component as its last child. The tree
+opens collapsed destinations on drop, and the canvas renders the component
+inside its new parent. Undo restores the original parent and placement. The
+Electron smoke also checks a drop into an empty Group and its reversal.
+
+## Popup placement in the Designer
+
+Dropping a Popup from the palette opens its editor in Design with the Popup
+selected. The Electron smoke covers the drop and Undo. Validation was not
+requested.
+
+The Popup editor opens in the center of the visible canvas at its current scroll
+position. Its backdrop covers the visible canvas and the page scroll is locked
+while the Popup is open. The Electron smoke checks native wheel input before
+and after dismissal. Validation was not requested.
+
+While the Popup is open, the Designer canvas limits focus, selection, and drop
+targets to the Popup and its contents. A backdrop click keeps the Popup open.
+Escape closes it from the canvas and restores page interaction. The Electron
+smoke covers background focus and pointer selection. Validation was not requested.
+
+## Nonvisual Components document view
+
+Pages and reusable definitions have a Nonvisual Components tab next to Design
+and Code. The tab supports palette drops, Inspector selection and existing
+component actions. It sorts entries by the component type's display name.
+Each entry has a Delete action, and the Delete key confirms removal of the
+current selection. Selecting a Popup and switching to Design opens its floating
+editor. The Design canvas fills the editor area down to the Output dock when it
+is open. The Electron smoke interactions were updated. Validation was not requested.
+
+The Delete confirmation uses a flat surface with aligned content, a highlighted
+component name, and a dedicated action footer.
+
+## Active function highlight in Monaco
+
+The Code editor highlights the multiline function or method containing the
+caret. A Monaco block decoration spans the signature and body, including blank
+lines and nested control flow. The Electron workspace smoke checks the rendered
+bounds and confirms the highlight clears when the caret leaves. Validation was
+not requested.
+
+The block has 4 px of padding above the first line and below the last. Its
+horizontal edges fit the least-indented line and the furthest line ending,
+with 6 px of padding where space allows. The block and matching brackets use
+neutral theme colors. The workspace smoke checks the block bounds, bracket
+styling, and absence of the current-line overlay.
+The active block uses soft-light blending for a slightly darker fill.
+The Code toolbar offers a checked-by-default checkbox to disable the block
+highlight. The IDE remembers the choice in the local profile.
+
+During typing, the active block measures the edited lines immediately and
+reuses measurements for the untouched lines. Syntax discovery runs after the
+typing pause. The Electron caret smoke checks block fit in the same frame as
+its native typing measurements. Validation was not requested.
+
+## Monaco column ruler
+
+The Code editor uses Monaco's default of no column rulers. The existing Electron
+workspace smoke checks the rendered editor before and after switching views.
+Validation was not requested.
+
+## API Client parameter completion with multiple endpoints
+
+Generated request input types use a keyless record for empty inputs. An
+endpoint without parameters no longer masks the named parameters of other
+endpoints in the API Client's active request accessors. Monaco and the compiler
+use the same generated types. Validation was not requested.
+
+## RestGo metadata for users, files, and videos
+
+The SDK exposes optional `tag` and `filter` fields for account, Storage, and video
+operations. File and Video Upload can set defaults or supply metadata per upload.
+Login accepts registration metadata defaults in its configuration dialog and
+supports overrides from application code. Typed identity snapshots and events
+include the server-confirmed fields. The Login smoke exercises saving both
+defaults in the project model. Validation is pending.
+
+File Upload exposes the optional `description` Storage default, typed upload
+override and server-confirmed result. The SDK sends it as multipart metadata
+on upload and update. Validation was not requested.
+
+The WebLogin sign-in button uses a centered 120 px minimum width in the shared
+template, capped by the form. The compiled Login smoke checks its geometry.
+
+## RestGO GraphQL hierarchical field selection
+
+The RestGO GraphQL editor keeps the saved dotted `selectionPaths` contract and
+query generator, but replaces the flat field checklist with an expandable tree.
+The tree materializes one relationship level from the cached introspection
+schema only on expansion, supports bounded search and depth, identifies
+collections from GraphQL connection/list structure, and preserves unavailable
+saved selections.
+Focused regression tests cover nested/recursive relationships, collection
+visibility, search, persistence, generated connection selections and large
+schemas. On Windows, all 14 focused tests passed; repository lint, typecheck and
+the production application package build also passed.
+
+The tree toolbar and rows now use compact themed styling and native Lucide
+icons, and the GraphQL editor smoke targets the hierarchical field controls and
+checks their presentation at desktop and narrow widths. This visual update has
+not been run through validation. Endpoint cards stack names over database/table
+metadata and truncate overflow without breaking identifiers; the smoke checks
+this behavior at desktop and narrow widths.
+
+## Live API Client declarations in Monaco
+
+The TypeScript worker can keep using an old generated API declaration when
+Monaco has materialized that extra library as a model; worker requests prefer
+the model over the extra-library snapshot. Synchronize matching declaration
+models during extra-library updates and removals, while rejecting collisions
+with project-authored source models. Regression tests cover operation changes,
+typed inputs and responses, missing response schemas, history navigation, and
+Designer/Code switching. On Windows, all 96 focused tests passed; typecheck,
+lint, and the Electron application package build also passed.
+
+## Production dependency security
+
+The production dependency audit for `1c4493b` flagged Monaco's transitive
+DOMPurify 3.4.17 for GHSA-qm7q-q8h9-jg8q and GHSA-hrxw-jjj6-2g2j. The npm
+override now resolves DOMPurify 3.5.1 with Monaco 0.58.0. The updated lockfile
+is pending GitHub Actions verification. Local validation was not requested.
+
+## Data Grid date/time columns
+
+The Columns tab offers a **Date/Time** cell type with a custom format beside
+the footer. The saved mask applies to API and GraphQL cell display. The
+existing Electron smokes cover format persistence and compiled cell display.
+Validation was not requested or run.
+
+## Data Grid GraphQL auto load
+
+The Inspector exposes a per-grid **GraphQL auto load** checkbox, enabled by
+default. Turning it off defers the query until authored code explicitly loads
+the grid. The existing Electron smoke now checks the saved Inspector value
+and explicit execution in the compiled fixture. Validation was not requested
+or run.
+
+## File Download component
+
+The nonvisual File Download component accepts a URL and exposes typed Interact
+events for start, percentage updates, and successful handoff to the browser.
+Each generated page or reusable instance owns its transfer. Runtime sources
+and Monaco declarations are synchronized. The Electron smoke checks Inspector
+events and saves an HTTP fixture after observing intermediate progress. Aurora's
+Files page now downloads the bundled sample JSON and reports its progress.
+The language fixture includes File Download in the root's child list, and the
+browser template test executes the sample in Preview and exported output.
+Page source generation and editor declarations share an explicit empty parameter
+type for pages without declared parameters, including Aurora's Files page.
+The Designer/Preview style parity test terminates its browser through process
+cleanup after checking all 144 samples. Chromium can close the debugger
+connection before acknowledging a shutdown command.
+
+Local Windows x64 validation passed on 2026-12-01 with all 1,817 tests in 242
+files, including Chromium tests, and Electron packaging. All 15 smoke commands
+passed, including development, packaged, simulated updates, and the focused
+Debugger, Resources, Native Build, Deploy, Packages, Viewport and Report Builder
+flows. The production dependency audit found zero vulnerabilities.
+
+## Multiple endpoints per GraphQL Client
+
+A GraphQL Client stores a list of named endpoints and exposes all their enabled
+actions through the existing typed operation API. The configuration dialog
+protects each endpoint while a Data Grid or ComboBox uses it. A grid selects
+one Query and applies compatible mutations from that Query's endpoint. Older
+single-endpoint and explicit operation selections remain readable. The Electron
+smoke covers saving two endpoints, binding both, detaching an unused endpoint,
+and executing typed operations through the compiled client. Validation was not
+requested or run.
+
+## Preview downloads and external links
+
+F9 routes clicked external HTTP and HTTPS links to the system browser while
+keeping the application open. A Preview download can follow an HTTP redirect
+to an attachment and use Electron's native save dialog. The existing Electron
+smoke now checks the saved contents of a Blob and a redirected attachment, plus
+browser dispatch for a link and a new-window action. Validation was not requested
+or run.
+
+## ComboBox fields in GraphQL record editors
+
+Insert and Update inputs can enable a ComboBox in RestGO GraphQL. Each input
+uses a fixed list of labels and keys or a saved Query with separate display and
+key fields. The Data Grid sends the selected key in the mutation's input type.
+Query-backed lists use the application session and support cursor pagination
+and retry. The existing endpoint and compiled Data Grid smokes cover saved
+choices and typed mutation payloads. The focused compiled RestGO fixture passed
+on Windows after restoring the one-record page size following the external
+cursor scenario.
+
+The ComboBox also accepts the saved Query of the same endpoint. Its lookup
+uses saved defaults and independent pagination. Validation was not requested
+or run for this change.
+
+## GraphQL Data Grid record editing and layout
+
+The Actions column fits its heading and the widest group of visible row actions.
+The toolbar, pager and editor use the active project palette. The editor chooses
+controls from the GraphQL field type, including date and time pickers and the
+WebRAD toggle for Boolean inputs.
+
+Record updates retain the current cursor page after saving. Pending edits apply
+their input fields to the latest returned row. Edit and Delete are available
+when the row supplies every identity field used by the mutation. The compiled
+Electron smoke covers the action width, both themes, typed input and Auto save
+on the second page. A disabled cell toggle passes pointer input to the cell,
+preserving the cell-click event and the toggle's read-only state. The focused
+Chrome regression test passed in both Designer and compiled Preview.
+
+## Native dropdown colors in application themes
+
+Single-row native selects use the project theme's surface and text colors for
+their options. This covers ComboBox, the Data Grid pagination and record editor,
+and the Date calendar's month picker in Preview and generated applications.
+Validation was not requested or run.
+
+## RestGO privileges in Menu
+
+The three release builds and the Windows quality job that failed on `ca29c49`
+all stopped in the packaged smoke when a shown Menu retained the previous tag.
+Menu appearance now requests a session check that starts after the appearance,
+even when a validation is already in flight. The compiled fixture holds the
+older response across revocation and checks both hiding and disabling with the
+original JWT. Hosted confirmation of the correction is pending.
+
+Menu items support a list of RestGo tags and a choice of hiding or disabling
+the item for users without a match. The selected-item editor accepts manual
+tags and can load the catalog through the IDE's RestGO Development login. The
+application uses its own session to evaluate the rules on every Menu placement.
+Restricted Menus revalidate the session when shown again or when their mobile
+drawer opens, so changes made in RestGo are reflected on the next display.
+The compiled RestGO fixture hides the reusable Menu placement and verifies
+two privilege changes using the same application session.
+The SDK exposes the current tag, catalog and delegated assignments. See
+[Menu](docs/menu.md#restrict-an-item-by-restgo-privilege).
+
 ## GitHub Actions after v0.0.43
 
 The tag passed validation, security, and the six-target release workflow.
@@ -260,7 +661,7 @@ selection from the credential status. Validation was not requested or run.
 
 ## RestGO verification notice and compact GraphQL editor
 
-The administrative verification notice floats below the workspace header and
+The administrative verification toast floats in the upper-right corner and
 dismisses after four seconds. GraphQL keeps the table controls together and
 groups each action's options in one panel with inline pagination. The existing
 Electron flow covers the toast lifecycle and compact editor layout. Validation
@@ -1416,21 +1817,18 @@ remain in effect for the workspace session. All databases includes endpoints
 without publications; a database selection includes its inactive publications.
 
 Endpoint details, HTTP method handlers and publication access now have separate
-sections. Methods show their own activation state, a compact SQL preview and an
-explicit action to add a missing handler. SQL editing opens a dedicated dialog
-with a large editor, draft-only Apply SQL, Cancel/Escape, keyboard focus
-containment and return focus. Saving the endpoint remains the server-write step.
+sections. Methods show their own activation state and an explicit action to add
+a missing handler. The method tab edits SQL directly. Saving the endpoint remains
+the server-write step.
 Publications are listed separately; Add publication and Edit access open the
 database/credential form without keeping duplicate controls on screen.
 Publication drafts participate in pending-edit tracking and keep endpoint edits
 disabled until the publication is saved or cancelled.
-The SQL dialog uses up to 1440px of the viewport with 24px side margins. Its
-width rule overrides the shared modal default regardless of stylesheet order.
-SQL text uses JetBrains Mono at 12px with normal width and weight.
+SQL text uses the IDE's monospace font at 12px.
 
 The existing API Client Electron flow checks default database filtering, manual
-selection across refresh and combined text search, then SQL cancellation, applying
-GET/PUT drafts, access restoration, modal focus and desktop/narrow geometry,
+selection across refresh and combined text search, then SQL discard, separate
+GET/PUT drafts, access restoration, editor focus and desktop/narrow geometry,
 while preserving its server-save and imported-client synchronization checks.
 Both runners require the updated endpoint-editor evidence. Validation was not
 requested or run.

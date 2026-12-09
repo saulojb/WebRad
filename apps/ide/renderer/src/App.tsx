@@ -72,6 +72,7 @@ import {
   graphQLClientOperationIds,
   graphQLEndpointKey,
   selectComponentGraphQLOperations,
+  selectedGraphQLEndpointKeys,
   normalizeDataGridConfiguration,
   ComboBoxConfigurationSchema,
   type PageModel,
@@ -97,6 +98,7 @@ import {
 import {
   useCallback,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -117,10 +119,12 @@ import {
   releaseMonacoWorkspace,
   type EditorNavigationTarget,
 } from './components/CodeEditor';
-import { DesignerSurface } from './components/DesignerSurface';
 import { AddPageDialog, type AddDocumentKind } from './components/AddPageDialog';
 import { DataGridConfigurationDialog } from './components/DataGridConfigurationDialog';
+import { DeleteComponentsDialog } from './components/DeleteComponentsDialog';
+import { DesignerSurface } from './components/DesignerSurface';
 import { MenuConfigurationDialog } from './components/MenuConfigurationDialog';
+import { NonvisualComponents } from './components/NonvisualComponents';
 import { LoginConfigurationDialog } from './components/LoginConfigurationDialog';
 import type { WebLoginConfiguration } from '@webrad/runtime/login-model';
 import type { WebMenuConfiguration } from '@webrad/runtime/menu-model';
@@ -166,7 +170,11 @@ import {
   type MonacoMarkerLike,
 } from './editor-problems';
 import { canonicalMonacoResource } from './monaco-resource';
-import { editCommandTarget, executeTextEditingCommand } from './workbench-commands';
+import {
+  editCommandTarget,
+  executeTextEditingCommand,
+  isTextEditingElement,
+} from './workbench-commands';
 import { DesignerController } from './state/designer-controller';
 import { ProjectController } from './state/project-controller';
 import { synchronizeProjectRestGoClients } from './state/restgo-api-sync';
@@ -301,6 +309,11 @@ export function App(): ReactElement {
 
   const [activeWorkspace, setActiveWorkspace] = useState<ActiveWorkspace>('page');
   const [activeView, setActiveView] = useState<ViewMode>('design');
+  const [componentDeletion, setComponentDeletion] = useState<{
+    readonly pageId: string;
+    readonly components: readonly Pick<ComponentNode, 'id' | 'name'>[];
+  } | null>(null);
+  const deleteReturnFocusRef = useRef<HTMLElement | null>(null);
   const [selectedPaletteType, setSelectedPaletteType] = useState<string | null>(null);
   const cancelPaletteInsertion = useCallback(() => setSelectedPaletteType(null), []);
   const [styleComponentType, setStyleComponentType] = useState('WebPage');
@@ -375,6 +388,13 @@ export function App(): ReactElement {
     output: false,
   });
   const project = projectState.project;
+  const menuPrivilegeBaseUrl = project?.settings.restGo.enabled
+    ? project.settings.restGo.baseUrl.trim()
+    : '';
+  const loadMenuPrivileges = useCallback(
+    () => window.webrad.restgoDevelopment.privileges({ baseUrl: menuPrivilegeBaseUrl }),
+    [menuPrivilegeBaseUrl],
+  );
   const parametersPage = project?.pages.find((page) => page.id === parametersPageId) ?? null;
   useEffect(() => {
     const receiveDraftState = (event: Event): void => {
@@ -624,23 +644,6 @@ export function App(): ReactElement {
     [addOutput, designerController, selectionManager],
   );
 
-  useEffect(() => {
-    let active = true;
-    void projectController
-      .restoreLastProject()
-      .then((session) => {
-        if (active && session) activateProjectSession(session);
-      })
-      .catch((error: unknown) => {
-        if (active) {
-          addOutput('PROJECT', `Could not reopen the last project: ${asError(error).message}`);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [activateProjectSession, addOutput, projectController]);
-
   useEffect(() => selectionManager.subscribe(setSelection), [selectionManager]);
 
   useEffect(() => {
@@ -783,6 +786,7 @@ export function App(): ReactElement {
       point: { x: number; y: number },
       requestedParentId: string,
       beforeComponentId?: string | null,
+      openInDesigner = false,
     ): void => {
       if (!activePage || activeDocumentKind === 'menu') return;
       try {
@@ -829,6 +833,11 @@ export function App(): ReactElement {
         );
         setSelectedPaletteType(null);
         selectionManager.selectSingle(node.id);
+        setActiveView((current) => {
+          if (openInDesigner) return 'design';
+          if (!appearsOnCanvas) return 'nonvisual';
+          return current === 'nonvisual' ? 'design' : current;
+        });
         addOutput('DESIGNER', `Added ${node.name}.`);
       } catch (error) {
         reportError(error, 'DESIGNER');
@@ -986,18 +995,79 @@ export function App(): ReactElement {
     [commitDesignerCommand, reportError],
   );
 
-  const deleteSelection = useCallback((): void => {
-    if (!activePage) return;
-    const ids = selection.ids.filter((id) => id !== activePage.rootComponentId);
-    if (ids.length === 0) return;
-    try {
-      commitDesignerCommand(new RemoveComponentCommand(ids));
-      selectionManager.clear();
-      addOutput('DESIGNER', `Deleted ${ids.length} component${ids.length === 1 ? '' : 's'}.`);
-    } catch (error) {
-      reportError(error, 'DESIGNER');
-    }
-  }, [activePage, addOutput, commitDesignerCommand, reportError, selection.ids, selectionManager]);
+  const reparentTreeComponent = (
+    id: string,
+    parentId: string,
+    beforeComponentId: string | null,
+  ): void => {
+    const node = activePage?.components.find((component) => component.id === id);
+    const parent = activePage?.components.find((component) => component.id === parentId);
+    if (!activePage || !node || !parent) return;
+    const mode = parent.layout.container.mode;
+    const bounds =
+      mode === 'fixed'
+        ? projectInsertionBounds(
+            node.bounds,
+            node.bounds,
+            designerInsertionBounds(
+              parent,
+              activePage,
+              document.querySelector<HTMLElement>('.wr-page-surface'),
+              zoom / 100,
+            ),
+          )
+        : node.bounds;
+    reparentComponents([id], parentId, new Map([[id, bounds]]), beforeComponentId);
+  };
+
+  const removeDesignerComponents = useCallback(
+    (requestedIds: readonly string[]): void => {
+      if (!activePage) return;
+      const ids = requestedIds.filter(
+        (id) =>
+          id !== activePage.rootComponentId && activePage.components.some((node) => node.id === id),
+      );
+      if (ids.length === 0) return;
+      try {
+        const next = commitDesignerCommand(new RemoveComponentCommand(ids));
+        if (next === null) return;
+        selectionManager.retain(new Set(next.components.map(({ id }) => id)));
+        addOutput('DESIGNER', `Deleted ${ids.length} component${ids.length === 1 ? '' : 's'}.`);
+      } catch (error) {
+        reportError(error, 'DESIGNER');
+      }
+    },
+    [activePage, addOutput, commitDesignerCommand, reportError, selectionManager],
+  );
+
+  const deleteSelection = useCallback(
+    () => removeDesignerComponents(selection.ids),
+    [removeDesignerComponents, selection.ids],
+  );
+
+  const requestComponentDeletion = useCallback(
+    (ids: readonly string[]): void => {
+      if (!activePage) return;
+      const components = activePage.components
+        .filter(({ id }) => id !== activePage.rootComponentId && ids.includes(id))
+        .map(({ id, name }) => ({ id, name }));
+      if (components.length === 0) return;
+      deleteReturnFocusRef.current =
+        document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      setComponentDeletion({ pageId: activePage.id, components });
+    },
+    [activePage],
+  );
+
+  const closeComponentDeletion = (): void => {
+    setComponentDeletion(null);
+    const returnFocus = deleteReturnFocusRef.current;
+    deleteReturnFocusRef.current = null;
+    window.requestAnimationFrame(() => {
+      if (returnFocus?.isConnected && returnFocus !== document.body) returnFocus.focus();
+      else document.getElementById('wr-view-tab-nonvisual')?.focus();
+    });
+  };
 
   const copySelection = useCallback((): void => {
     if (!activePage) return;
@@ -1789,8 +1859,18 @@ export function App(): ReactElement {
           .map((operation) => operation.id)
           .filter((id) => !ids.has(id)),
       );
+      for (const operation of operations) {
+        const usesRemovedQuery = Object.values(operation.runtime.editorChoices ?? {}).some(
+          (choice) => choice.source === 'graphql' && removed.has(choice.operationId),
+        );
+        if (usesRemovedQuery) {
+          throw new Error(
+            `Remove the ComboBox query binding from ${operation.name} before deleting its source query.`,
+          );
+        }
+      }
       const documents =
-        removed.size === 0 || project === null
+        (removed.size === 0 && removedEndpoints.size === 0) || project === null
           ? []
           : [...project.pages, ...project.reusableElements, ...(project.menus ?? [])];
       for (const document of documents) {
@@ -1807,14 +1887,12 @@ export function App(): ReactElement {
               `Remove the GraphQL operation from ${document.name}.${component.name} before deleting it.`,
             );
           }
-          const configuration = graphQLClientConfiguration(component);
-          if (
-            !Array.isArray(configuration) &&
-            configuration.endpoint !== null &&
-            removedEndpoints.has(configuration.endpoint)
-          ) {
+          const attachedEndpoints = selectedGraphQLEndpointKeys(
+            graphQLClientConfiguration(component),
+          );
+          if (attachedEndpoints.some((key) => removedEndpoints.has(key))) {
             throw new Error(
-              `Clear the GraphQL endpoint in ${document.name}.${component.name} before deleting it.`,
+              `Detach the GraphQL endpoint from ${document.name}.${component.name} before deleting it.`,
             );
           }
         }
@@ -1909,6 +1987,49 @@ export function App(): ReactElement {
       reportError(error, 'PROJECT');
     }
   }, [activateProjectSession, prepareToReplaceProject, projectController, reportError]);
+
+  const openRequestedProject = useEffectEvent(async (id: number): Promise<void> => {
+    try {
+      let accepted = false;
+      try {
+        accepted = await prepareToReplaceProject();
+      } finally {
+        if (!accepted) await window.webrad.project.respondToOpenRequest(id, false);
+      }
+      if (!accepted) return;
+      const session = await projectController.open(id);
+      if (session) activateProjectSession(session);
+    } catch (error) {
+      reportError(error, 'PROJECT');
+    }
+  });
+
+  useEffect(() => {
+    let active = true;
+    const initialization = projectController
+      .restoreLastProject()
+      .then((session) => {
+        if (active && session) activateProjectSession(session);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          addOutput('PROJECT', `Could not open the startup project: ${asError(error).message}`);
+        }
+      });
+    let pending = initialization;
+    let latestId: number | undefined;
+    const unsubscribe = window.webrad.project.onOpenRequested((id) => {
+      if (id === latestId) return;
+      latestId = id;
+      pending = pending.then(async () => {
+        if (active && id === latestId) await openRequestedProject(id);
+      });
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [activateProjectSession, addOutput, projectController]);
 
   const saveProject = useCallback(async (): Promise<void> => {
     try {
@@ -2314,6 +2435,7 @@ export function App(): ReactElement {
   const { show: showPackages } = packages;
   const modalOpen =
     updates.state.status === 'installing' ||
+    componentDeletion !== null ||
     aboutDialogOpen ||
     parametersPage !== null ||
     newProjectDialogOpen ||
@@ -2492,7 +2614,7 @@ export function App(): ReactElement {
       if (target !== 'designer' && command.startsWith('edit.')) {
         const editTarget = editCommandTarget(
           codeEditorVisible,
-          activeWorkspace === 'page' && activePage !== null && activeView === 'design',
+          activeWorkspace === 'page' && activePage !== null && activeView !== 'code',
           document.activeElement,
         );
         if (editTarget === 'editor') {
@@ -2541,7 +2663,8 @@ export function App(): ReactElement {
           pasteSelection();
           break;
         case 'edit.delete':
-          deleteSelection();
+          if (activeView === 'nonvisual') requestComponentDeletion(selection.ids);
+          else deleteSelection();
           break;
         case 'search.find':
           window.dispatchEvent(new Event('webrad:find'));
@@ -2656,6 +2779,8 @@ export function App(): ReactElement {
       closeProject,
       copySelection,
       deleteSelection,
+      requestComponentDeletion,
+      selection.ids,
       openNewProjectDialog,
       openProject,
       pasteSelection,
@@ -2690,7 +2815,17 @@ export function App(): ReactElement {
   useEffect(() => {
     const keyHandler = (event: KeyboardEvent): void => {
       if (event.defaultPrevented || event.isComposing || event.repeat || modalOpen) return;
-      if (event.key === 'F5') {
+      if (
+        event.key === 'Delete' &&
+        activeView === 'nonvisual' &&
+        activeWorkspace === 'page' &&
+        activePage !== null &&
+        !isTextEditingElement(document.activeElement) &&
+        !document.activeElement?.closest('.wr-project-tree')
+      ) {
+        event.preventDefault();
+        executeCommand('edit.delete');
+      } else if (event.key === 'F5') {
         event.preventDefault();
         executeCommand(
           event.shiftKey
@@ -3067,6 +3202,14 @@ export function App(): ReactElement {
     codexEditingEnabled,
   );
 
+  const selectDesignerComponents = (ids: readonly string[], primaryId?: string): void => {
+    selectionManager.set(ids, primaryId);
+    if (ids.length > 0) {
+      setSidebarMode('builder');
+      setTreeRevealSelection((current) => current + 1);
+    }
+  };
+
   const pageEditorContent = stylesActive ? (
     <ErrorBoundary area="Styles">
       <StylesWorkspace
@@ -3135,13 +3278,7 @@ export function App(): ReactElement {
         selectedPaletteType={selectedPaletteType}
         onCancelInsertion={cancelPaletteInsertion}
         zoom={zoom}
-        onSelect={(ids, primaryId) => {
-          selectionManager.set(ids, primaryId);
-          if (ids.length > 0) {
-            setSidebarMode('builder');
-            setTreeRevealSelection((current) => current + 1);
-          }
-        }}
+        onSelect={selectDesignerComponents}
         onAddComponent={addComponentAt}
         onAddReusableElement={addReusableElementAt}
         onMoveComponents={moveComponents}
@@ -3161,6 +3298,19 @@ export function App(): ReactElement {
         viewportName={viewportName}
         onViewportChange={setViewportName}
         showToolbar={false}
+      />
+    </ErrorBoundary>
+  ) : activeView === 'nonvisual' ? (
+    <ErrorBoundary area="Nonvisual Components">
+      <NonvisualComponents
+        page={activePage}
+        selectedIds={selection.ids}
+        onSelect={selectDesignerComponents}
+        onActivate={activateComponent}
+        onDelete={(id) => requestComponentDeletion([id])}
+        onInsert={(type) => addComponentAt(type, { x: 0, y: 0 }, activePage.rootComponentId)}
+        onCancelInsertion={cancelPaletteInsertion}
+        onEditCommand={(command) => executeCommand(command, 'designer')}
       />
     </ErrorBoundary>
   ) : (
@@ -3210,6 +3360,7 @@ export function App(): ReactElement {
           <ErrorBoundary area="RestGo integration">
             <RestGoWorkspace
               key={project.id}
+              theme={theme}
               projectId={project.id}
               settings={project.settings.restGo}
               section={restGoSection}
@@ -3305,6 +3456,8 @@ export function App(): ReactElement {
                           selectionManager.set(ids, primaryId);
                         }}
                         onEditCommand={(command) => executeCommand(command, 'designer')}
+                        onReorderComponents={reorderComponents}
+                        onReparentComponent={reparentTreeComponent}
                       />
                     ) : null
                   }
@@ -3474,10 +3627,10 @@ export function App(): ReactElement {
                 onNewProject={() => void openNewProjectDialog()}
                 onOpenProject={() => void openProject()}
                 onSelectView={(view) => {
-                  if (view === 'design' && (activeSourceFile || activeAsset)) return;
+                  if (view !== 'code' && (activeSourceFile || activeAsset)) return;
                   setActiveWorkspace('page');
                   setActiveView(view);
-                  if (view === 'design') setSidebarMode('builder');
+                  if (view !== 'code') setSidebarMode('builder');
                 }}
               >
                 {editorContent}
@@ -3601,6 +3754,18 @@ export function App(): ReactElement {
         )}
         {updates.state.status === 'installing' && <UpdateInstallingDialog />}
         {aboutDialogOpen && <AboutDialog onClose={() => setAboutDialogOpen(false)} />}
+        {componentDeletion !== null && (
+          <DeleteComponentsDialog
+            names={componentDeletion.components.map(({ name }) => name)}
+            onCancel={closeComponentDeletion}
+            onConfirm={() => {
+              if (activePage?.id === componentDeletion.pageId) {
+                removeDesignerComponents(componentDeletion.components.map(({ id }) => id));
+              }
+              closeComponentDeletion();
+            }}
+          />
+        )}
 
         {newProjectDialogOpen && (
           <NewProjectDialog
@@ -3760,6 +3925,7 @@ export function App(): ReactElement {
             assets={project?.assets ?? []}
             onSave={saveMenuConfiguration}
             sharedUsage={sharedMenuUsage}
+            loadPrivileges={menuPrivilegeBaseUrl ? loadMenuPrivileges : undefined}
             onClose={() => setMenuConfiguratorComponentId(null)}
           />
         )}

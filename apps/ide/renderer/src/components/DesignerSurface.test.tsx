@@ -13,6 +13,7 @@ import {
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DesignerSurface } from './DesignerSurface';
+import { NonvisualComponents } from './NonvisualComponents';
 import { WEBRAD_REUSABLE_ELEMENT_DRAG_TYPE } from './ToolPalette';
 
 afterEach(cleanup);
@@ -1099,17 +1100,17 @@ describe('DesignerSurface responsive projection', () => {
         const { container, unmount } = renderSurface(page, { zoom });
         const host = container.querySelector<HTMLElement>('.wr-designer-scroll');
         if (host === null) throw new Error('Expected scroll host.');
-        host.style.padding = '40px 32px';
+        host.style.padding = '0px';
         act(() => notifyResize?.());
         const surface = container.querySelector<HTMLElement>('.wr-page-surface');
         const frame = container.querySelector<HTMLElement>('.wr-page-zoom-frame');
         expect(surface?.style.getPropertyValue('--wr-designer-scale')).toBe(String(zoom / 100));
-        expect((Number.parseFloat(surface?.style.width ?? '') * zoom) / 100).toBeCloseTo(900);
-        expect(Number.parseFloat(frame?.style.width ?? '')).toBeCloseTo(900);
+        expect((Number.parseFloat(surface?.style.width ?? '') * zoom) / 100).toBeCloseTo(964);
+        expect(Number.parseFloat(frame?.style.width ?? '')).toBeCloseTo(964);
 
         hostWidth = 704;
         act(() => notifyResize?.());
-        expect(Number.parseFloat(frame?.style.width ?? '')).toBeCloseTo(640);
+        expect(Number.parseFloat(frame?.style.width ?? '')).toBeCloseTo(704);
 
         fireEvent.change(screen.getByLabelText('Viewport'), { target: { value: 'tablet' } });
         expect(surface?.style.width).toBe('768px');
@@ -1119,7 +1120,7 @@ describe('DesignerSurface responsive projection', () => {
         fireEvent.change(screen.getByLabelText('Viewport'), { target: { value: 'mobile' } });
         expect(surface?.style.width).toBe('390px');
         fireEvent.change(screen.getByLabelText('Viewport'), { target: { value: 'desktop' } });
-        expect(Number.parseFloat(frame?.style.width ?? '')).toBeCloseTo(740);
+        expect(Number.parseFloat(frame?.style.width ?? '')).toBeCloseTo(804);
         expect(JSON.stringify(page)).toBe(originalPage);
         unmount();
         expect(disconnect).toHaveBeenCalled();
@@ -1390,10 +1391,11 @@ describe('DesignerSurface responsive projection', () => {
     expect(onReorderComponents).toHaveBeenCalledWith('designer-2', ['first'], null);
   });
 
-  it('activates visual and nonvisual components through the generic callback', () => {
+  it('activates visual and nonvisual components through their view callbacks', () => {
+    const page = pageWithApiClient();
     const onSelect = vi.fn();
     const onComponentActivate = vi.fn();
-    const { container } = renderSurface(pageWithApiClient(), {
+    const { container, unmount } = renderSurface(page, {
       onSelect,
       onComponentActivate,
     });
@@ -1405,7 +1407,21 @@ describe('DesignerSurface responsive projection', () => {
     fireEvent.doubleClick(visual);
     expect(onComponentActivate).toHaveBeenCalledWith('first');
 
-    const apiClient = screen.getByRole('option', { name: 'ApiClient1, API Client' });
+    expect(screen.queryByRole('button', { name: 'ApiClient1, API Client' })).toBeNull();
+    unmount();
+    render(
+      <NonvisualComponents
+        page={page}
+        selectedIds={[]}
+        onSelect={onSelect}
+        onActivate={onComponentActivate}
+        onDelete={vi.fn()}
+        onInsert={vi.fn()}
+        onCancelInsertion={vi.fn()}
+        onEditCommand={vi.fn()}
+      />,
+    );
+    const apiClient = screen.getByRole('button', { name: 'ApiClient1, API Client' });
     expect(apiClient.getAttribute('title')).toBe(
       'ApiClient1: WebApiClient. Double-click to activate.',
     );
@@ -1416,11 +1432,10 @@ describe('DesignerSurface responsive projection', () => {
     expect(onComponentActivate).toHaveBeenCalledTimes(2);
   });
 
-  it('shows a runtime visual Popup in the nonvisual tray instead of canvas geometry', () => {
+  it('keeps an unselected runtime visual Popup out of the Design canvas', () => {
     const { container } = renderSurface(pageWithPopup());
 
-    const popup = screen.getByRole('option', { name: 'Popup1, Popup' });
-    expect(popup.getAttribute('title')).toBe('Popup1: WebPopup. Double-click to activate.');
+    expect(screen.queryByRole('button', { name: 'Popup1, Popup' })).toBeNull();
     expect(container.querySelector('[data-component-id="popup"]')).toBeNull();
     expect(container.querySelector('[data-component-type="WebPopup"]')).toBeNull();
   });

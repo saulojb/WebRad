@@ -168,4 +168,88 @@ export async function runTimerSmoke(
   options.log(
     'renderer Payments Inspector and Interact passed: integration warning, nonvisual palette, gateway, mode, automatic recovery and observation defaults, thirteen typed events, persistence and undo',
   );
+
+  const fileDownloadPalette =
+    "[...document.querySelectorAll('.wr-palette-item')].find(item => item.querySelector('.wr-palette-item-caption')?.textContent?.trim() === 'File Download')";
+  await ready(`Boolean(${fileDownloadPalette})`);
+  await click('#wr-view-tab-nonvisual');
+  const dropAccepted = await evaluate(`(() => {
+    const item = ${fileDownloadPalette};
+    const panel = document.querySelector('.wr-nonvisual-components');
+    if (!(item instanceof HTMLButtonElement) || !(panel instanceof HTMLElement)) return false;
+    const dataTransfer = new DataTransfer();
+    item.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer }));
+    const accepted = !panel.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer }));
+    if (accepted) panel.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }));
+    item.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer }));
+    return accepted;
+  })()`);
+  if (dropAccepted !== true)
+    throw new Error('The Nonvisual Components tab rejected File Download.');
+  await ready(
+    `document.querySelector('.wr-inspector-selection strong')?.textContent === 'FileDownload1'`,
+  );
+  await click('button[role="tab"][aria-label="Events"]');
+  await ready(
+    `['OnStart', 'OnFinished', 'OnPercentChange'].every(name => [...document.querySelectorAll('.wr-inspector-event-row label')].some(label => label.textContent?.trim() === name))`,
+  );
+  const fileDownloadId = await evaluate(
+    `document.querySelector('.wr-inspector-selection').getAttribute('title')`,
+  );
+  if (typeof fileDownloadId !== 'string') throw new Error('File Download has no stable ID.');
+  const downloadItem = `.wr-nonvisual-item[data-nonvisual-component-id=${JSON.stringify(fileDownloadId)}]`;
+  await click(root);
+  await click(downloadItem);
+  await ready(
+    `document.querySelector('#wr-view-tab-nonvisual')?.getAttribute('aria-selected') === 'true' &&
+      document.querySelector(${JSON.stringify(downloadItem)})?.getAttribute('aria-pressed') === 'true' &&
+      document.querySelector('.wr-inspector-selection')?.getAttribute('title') === ${JSON.stringify(fileDownloadId)}`,
+  );
+  const deleteDialog = '.wr-delete-components-dialog[open]';
+  const deleteButton = 'button[aria-label="Delete FileDownload1"]';
+  const awaitDeleteConfirmation = () =>
+    ready(`(() => {
+    const dialog = document.querySelector(${JSON.stringify(deleteDialog)});
+    if (!(dialog instanceof HTMLDialogElement)) return false;
+    const title = dialog.querySelector('h2').getBoundingClientRect();
+    const description = dialog.querySelector('.wr-modal-description').getBoundingClientRect();
+    const buttons = [...dialog.querySelectorAll('.wr-modal-actions button')];
+    return dialog.querySelector('.wr-modal-description strong')?.textContent === 'FileDownload1' &&
+      getComputedStyle(dialog).boxShadow === 'none' &&
+      Math.abs(title.left - description.left) < 1 &&
+      buttons.length === 2 && buttons.every(button => button.getBoundingClientRect().height >= 34) &&
+      document.activeElement === dialog.querySelector('button[type="button"]') &&
+      document.querySelector(${JSON.stringify(downloadItem)}) !== null &&
+      document.querySelector('.wr-ide-modal-host')?.inert === true;
+  })()`);
+  await click(root);
+  await click(deleteButton);
+  await awaitDeleteConfirmation();
+  await click(`${deleteDialog} button[type="button"]`);
+  await ready(`document.activeElement === document.querySelector(${JSON.stringify(deleteButton)}) &&
+    document.querySelector(${JSON.stringify(deleteDialog)}) === null`);
+
+  await click(downloadItem);
+  await evaluate(`document.querySelector(${JSON.stringify(downloadItem)}).focus()`);
+  window.webContents.send('webrad:menu-command', 'edit.delete');
+  await awaitDeleteConfirmation();
+  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' });
+  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Escape' });
+  await ready(`document.activeElement === document.querySelector(${JSON.stringify(downloadItem)}) &&
+    document.querySelector(${JSON.stringify(deleteDialog)}) === null`);
+
+  window.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Delete' });
+  window.webContents.sendInputEvent({ type: 'keyUp', keyCode: 'Delete' });
+  await awaitDeleteConfirmation();
+  await click(`${deleteDialog} .wr-confirm-component-delete`);
+  await ready(`document.querySelector(${JSON.stringify(downloadItem)}) === null`);
+  await click(root);
+  await click('button[role="tab"][aria-label="Properties"]');
+  window.webContents.send('webrad:menu-command', 'file.save');
+  await ready(
+    `document.querySelector('[data-project-save-state]')?.getAttribute('data-project-save-state') === 'Saved'`,
+  );
+  options.log(
+    'renderer File Download Inspector and Interact passed: Nonvisual Components drop, selection, three events and delete confirmation from icon, Edit menu and Delete key',
+  );
 }

@@ -16,6 +16,10 @@
       "types": "./src/data-grid-labels.ts",
       "default": "./src/data-grid-labels.ts"
     },
+    "./graphql-editor-choice": {
+      "types": "./src/graphql-editor-choice.ts",
+      "default": "./src/graphql-editor-choice.ts"
+    },
     "./theme": {
       "types": "./src/theme.ts",
       "default": "./src/theme.ts"
@@ -76,9 +80,9 @@
   "types": "./src/index.ts",
   "dependencies": {
     "@webrad/restgo-sdk": "0.1.0",
-    "lucide": "1.61.0",
+    "lucide": "1.88.0",
     "pdf-lib": "1.17.1",
-    "shaka-player": "5.3.2"
+    "shaka-player": "5.3.6"
   },
   "scripts": {
     "typecheck": "node ../../node_modules/typescript-native/bin/tsc --noEmit -p tsconfig.json",

@@ -26,7 +26,7 @@ import {
 import { COMPONENT_SCOPE_PREFIX, componentReferenceScope } from './component-references.js';
 import { repeatingGroupForComponent } from './repeating-context.js';
 import ts from 'typescript';
-import { pageParameterProperties, pageParameterTypeName } from './navigation-typings.js';
+import { pageParameterDeclaration, pageParameterTypeName } from './navigation-typings.js';
 
 export interface GeneratePageOptions {
   readonly menus?: readonly MenuDefinitionModel[];
@@ -289,7 +289,7 @@ function apiClientTypeDeclarations(
 
 function apiInputRecord(name: string, fields: readonly (readonly [string, string])[]): string[] {
   return fields.length === 0
-    ? [`    readonly ${name}: Readonly<Record<string, never>>;`]
+    ? [`    readonly ${name}: Record<never, never>;`]
     : [
         `    readonly ${name}: {`,
         ...fields.map(([field, type]) => `      readonly ${JSON.stringify(field)}: ${type};`),
@@ -590,9 +590,20 @@ function componentConstruction(
   );
   if (component.type === 'WebGraphQLClient') {
     delete props.graphQLOperationIds;
-    props.operations = selectComponentGraphQLOperations(component, graphQLOperations).map(
-      ({ runtime }) => runtime,
+    const operations = selectComponentGraphQLOperations(component, graphQLOperations);
+    props.operations = operations.map(({ runtime }) => runtime);
+    const lookupIds = new Set(
+      operations.flatMap(({ runtime }) =>
+        Object.values(runtime.editorChoices ?? {}).flatMap((choice) =>
+          choice.source === 'graphql' ? [choice.operationId] : [],
+        ),
+      ),
     );
+    if (lookupIds.size > 0) {
+      props.lookupOperations = graphQLOperations
+        .filter(({ id }) => lookupIds.has(id))
+        .map(({ runtime }) => runtime);
+    }
   }
   const configuration =
     elementId === quoted(component.id) || !definition.instanceScopedRuntimeId
@@ -637,6 +648,7 @@ function componentInitialization(component: ComponentNode): readonly string[] {
   }
   if (component.type !== 'WebDataGrid') return [];
   return [
+    ...(component.props.autoLoad === false ? [`    this.${component.name}.autoLoad = false;`] : []),
     `    this.${component.name}.dataGridConfig = ${JSON.stringify(component.props.dataGridConfig)};`,
   ];
 }
@@ -751,14 +763,7 @@ function generateDocumentSource(
       .join(', ')} } from ${quoted(runtimeModule)};`,
     '',
     ...menuDefinitionImports(page, options.menus, false),
-    ...(kind === 'page'
-      ? [
-          `export interface ${pageParameterTypeName(page)} {`,
-          ...pageParameterProperties(page, false).map((line) => `  ${line}`),
-          '}',
-          '',
-        ]
-      : []),
+    ...(kind === 'page' ? [...pageParameterDeclaration(page), ''] : []),
     `export abstract class ${className} extends ${baseClass} {`,
   ];
 
@@ -1035,14 +1040,7 @@ function generateDocumentTypings(
     `import type { ${runtimeTypes(page, kind, options.graphQLOperations).join(', ')} } from ${quoted(runtimeModule)};`,
     ...menuDefinitionImports(page, options.menus, true),
     '',
-    ...(kind === 'page'
-      ? [
-          `export interface ${pageParameterTypeName(page)} {`,
-          ...pageParameterProperties(page, false).map((line) => `  ${line}`),
-          '}',
-          '',
-        ]
-      : []),
+    ...(kind === 'page' ? [...pageParameterDeclaration(page), ''] : []),
     `export declare abstract class ${className} extends ${baseClass} {`,
     ...components.map(
       (component) =>

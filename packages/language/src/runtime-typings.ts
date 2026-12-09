@@ -13,6 +13,7 @@ import menuTypings from './menu-typings.generated.json';
 import loginTypings from './login-typings.generated.json';
 import reportBuilderTypings from './report-builder-typings.generated.json';
 import apiClientTypings from './api-client-typings.generated.json';
+import fileDownloadTypings from './file-download-typings.generated.json';
 import videoUploadTypings from './video-upload-typings.generated.json';
 import videoPlayerTypings from './video-player-typings.generated.json';
 import repeatingGroupTypings from './repeating-group-typings.generated.json';
@@ -127,7 +128,7 @@ ${chartsTypings.source}
     dispose(): void;
   }
 
-  export const WEB_DATA_GRID_CELL_KINDS: readonly ['text', 'image', 'button', 'checkbox', 'toggle'];
+  export const WEB_DATA_GRID_CELL_KINDS: readonly ['text', 'datetime', 'image', 'button', 'checkbox', 'toggle'];
   export type WebDataGridCellKind = (typeof WEB_DATA_GRID_CELL_KINDS)[number];
 
   export const WEB_DATA_GRID_COLUMN_WIDTH_MODES: readonly ['fixed', 'dynamic'];
@@ -144,6 +145,8 @@ ${chartsTypings.source}
     readonly header: string;
     readonly fieldPath: string;
     readonly cellKind: WebDataGridCellKind;
+    /** Display mask using yyyy, MM, dd, HH, mm and ss. Defaults to dd/MM/yyyy HH:mm. */
+    readonly dateFormat?: string;
     readonly fixedCaption: string;
     readonly buttonIcon: WebButtonIcon | null;
     readonly footer: string;
@@ -223,6 +226,7 @@ ${chartsTypings.source}
     constructor(element: HTMLElement);
     configuration: WebDataGridConfiguration;
     dataGridConfig: WebDataGridConfiguration;
+    autoLoad: boolean;
     set onCalcCell(handler: WebDataGridCalcCellEventHandler<this> | null);
     bindApiClient(apiClient: WebApiClient | null): void;
     bindGraphQLClient(client: WebGraphQLSource | null): void;
@@ -557,12 +561,18 @@ ${WEB_BUTTON_ICON_TYPINGS};
   export interface WebFileUploadOptions {
     readonly isPublic?: boolean;
     readonly name?: string;
+    readonly description?: string;
+    readonly tag?: string;
+    readonly filter?: string;
     readonly signal?: AbortSignal;
   }
 
   export interface WebFileUploadConfiguration extends WebNonvisualComponentOptions {
     readonly accept?: string;
     readonly isPublic?: boolean;
+    readonly description?: string;
+    readonly tag?: string;
+    readonly filter?: string;
     readonly enabled?: boolean;
   }
 
@@ -591,6 +601,9 @@ ${WEB_BUTTON_ICON_TYPINGS};
     constructor(configuration?: WebFileUploadConfiguration);
     accept: string;
     isPublic: boolean;
+    description: string;
+    tag: string;
+    filter: string;
     enabled: boolean;
     readonly selectedFile: File | null;
     readonly selection: WebFileUploadSelection | null;
@@ -783,6 +796,7 @@ ${WEB_BUTTON_ICON_TYPINGS};
   export const navigate: typeof Navigate;
 
   ${apiClientTypings.source}
+  ${fileDownloadTypings.source}
   ${videoUploadTypings.source}
   ${videoPlayerTypings.source}
   export interface RuntimeBounds {
