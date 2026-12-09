@@ -402,11 +402,13 @@ export function DataGridConfigurationDialog({
 
   const save = (event: FormEvent<HTMLFormElement>): void => {
     event.preventDefault();
-    const { labels, editorFieldLabels, ...configuration } = draft;
+    // Project props are JSON: an absent GraphQL binding must be omitted, never `undefined`.
+    const { labels, editorFieldLabels, graphql, ...configuration } = draft;
     const customLabels = normalizeWebDataGridLabels(labels);
     const customFieldLabels = normalizeWebDataGridEditorFieldLabels(editorFieldLabels);
     onSave({
       ...configuration,
+      ...(graphql === undefined ? {} : { graphql }),
       ...(Object.keys(customLabels).length === 0 ? {} : { labels: customLabels }),
       ...(Object.keys(customFieldLabels).length === 0
         ? {}
